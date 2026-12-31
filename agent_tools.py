@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 
 import httpx
 import truststore
+import integrations
 
 TOOLS = {
     "web_search": (
@@ -19,6 +20,7 @@ TOOLS = {
         "Run isolated Python 3.13 standard library code. Print the answer. No network or files from the host.",
         4000,
     ),
+    **{k: (a, desc, limit) for k, (_, a, desc, limit) in integrations.CONFIG.items()},
     "clock": (None, "Get the current local date and time.", 0),
 }
 
@@ -58,6 +60,8 @@ def validate_call(d, name, args):
             or "\x00" in value
         ):
             raise ValueError("Invalid tool input")
+        if name in integrations.CONFIG:
+            integrations.validate(name, value)
 
 
 async def search(query):
@@ -146,6 +150,8 @@ async def sandbox(code):
 
 async def invoke(d, name, args):
     validate_call(d, name, args)
+    if name in integrations.CONFIG:
+        return await integrations.read(name, args)
     if name == "clock":
         return time.ctime()
     if name == "web_search":

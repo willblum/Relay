@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import {
   ReactFlow,
   Background,
+  BackgroundVariant,
   Handle,
   Position,
   addEdge,
@@ -46,31 +47,31 @@ import {
 const local = "llama3.2:3b";
 const roles: any = {
   Manager: [
-    "#7741db",
-    "#ede5ff",
+    "#c4acff",
+    "#35284a",
     "001000100/101111101/111111111/111111111/111111111/011111110/001101100",
   ],
   Researcher: [
-    "#1670d9",
-    "#deeeff",
+    "#8fcfff",
+    "#18384b",
     "000010000/000111000/011111110/111111111/111111111/101111101/001000100",
   ],
   Analyst: [
-    "#008a69",
-    "#d6f6eb",
+    "#58f7bd",
+    "#124738",
     "001000100/000101000/011111110/111111111/111111111/011111110/010101010",
   ],
   Writer: [
-    "#dc4684",
-    "#ffe3ee",
+    "#ff9ec9",
+    "#482739",
     "000011000/001111100/011111110/111111111/111111111/111111111/101010101",
   ],
   Agent: [
-    "#c37800",
-    "#fff1cc",
+    "#ffcb76",
+    "#47361c",
     "000010000/011111110/011111110/111111111/111111111/011111110/001000100",
   ],
-  Trigger: ["#ed581e", "#ffebdc", ""],
+  Trigger: ["#42ffbb", "#154433", ""],
 };
 function Avatar({ role }: { role: string }) {
   const [color, background, pixels] = roles[role];
@@ -205,6 +206,8 @@ const seed = {
     target: id[1],
   })),
 };
+import { Library, toolNames } from "./library";
+import { Blocks, BookOpen } from "lucide-react";
 const api = "http://127.0.0.1:8012/runs";
 function Zoom() {
   const f = useReactFlow(),
@@ -275,13 +278,16 @@ function Studio() {
     });
   }
   const review = useRef<HTMLDialogElement>(null);
+  const requestVersion = useRef(0);
   async function refresh() {
+    const version = ++requestVersion.current;
     try {
       const data = await (await fetch(api)).json();
+      if (version !== requestVersion.current) return;
       history(data);
       connect(true);
     } catch {
-      connect(false);
+      if (version === requestVersion.current) connect(false);
     }
   }
   useEffect(() => {
@@ -358,7 +364,11 @@ function Studio() {
       );
       const data = await response.json();
       if (!response.ok) throw Error(data.detail);
-      select("");
+      history((previous) => [
+        data,
+        ...previous.filter((run) => run.id !== data.id),
+      ]);
+      select(data.id);
       show("");
       expand(true);
       switchTab("Activity");
@@ -403,7 +413,11 @@ function Studio() {
           <p>
             {pending.name === "web_search"
               ? "This query will be sent to Bing. Check for private information."
-              : "Run this Python code in a temporary Docker container with networking disabled."}
+              : pending.name !== "python"
+                ? "Read from " +
+                  toolNames[pending.name] +
+                  ". The arguments below go to this service. Results enter the model context and may appear in saved outputs."
+                : "Run this Python code in a temporary Docker container with networking disabled."}
           </p>
           <pre>{JSON.stringify(pending.args, null, 2)}</pre>
           <div className="row">
@@ -496,6 +510,8 @@ function Studio() {
           {[
             ["Canvas", Workflow],
             ["Agents", LayoutGrid],
+            ["Documents", BookOpen],
+            ["Tool library", Blocks],
             ["History", History],
             ["Workflow", Settings2],
             ["Help", CircleHelp],
@@ -544,10 +560,15 @@ function Studio() {
                 onNodeClick={(_, n) => !hand && show(n.id)}
                 onPaneClick={() => show("")}
                 defaultEdgeOptions={{
-                  style: { stroke: "#989da7", strokeWidth: 1.7 },
+                  style: { stroke: "#72d4b2", strokeWidth: 1.7 },
                 }}
               >
-                <Background gap={20} size={1.1} color="#d0d1d4" />
+                <Background
+                  variant={BackgroundVariant.Lines}
+                  gap={48}
+                  lineWidth={1}
+                  color="#8ffcd315"
+                />
                 <Zoom />
               </ReactFlow>
             )}
@@ -663,14 +684,26 @@ function Studio() {
         </article>
       </div>
       {panel && (
-        <aside>
+        <aside
+          className={
+            ["Documents", "Tool library"].includes(panel) ? "library" : ""
+          }
+        >
           <h3>
             {edge ? "Route condition" : d ? "Configure node" : panel}
             <button onClick={() => show("")}>
               <X />
             </button>
           </h3>
-          {panel === "History" ? (
+          {["Documents", "Tool library"].includes(panel) ? (
+            <Library
+              key={panel + w.memoryId}
+              mode={panel}
+              w={w}
+              live={live}
+              edit={edit}
+            />
+          ) : panel === "History" ? (
             runs.length ? (
               runs.map((a) => (
                 <div className="entry" key={a.id}>
@@ -820,6 +853,20 @@ function Studio() {
                           ))}
                         </select>
                       </label>
+                      <button
+                        className="access"
+                        onClick={() => show("Documents")}
+                      >
+                        <BookOpen /> Documents · {d.documents?.length || 0}
+                      </button>
+                      <button
+                        className="access"
+                        onClick={() => show("Tool library")}
+                      >
+                        <Blocks /> Tool library ·{" "}
+                        {Object.keys(toolNames).filter((k) => d[k]).length}{" "}
+                        enabled
+                      </button>
                       <h4>Memory and permissions</h4>
                       {Object.entries({
                         shared: "Share memory within this run",

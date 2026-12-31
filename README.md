@@ -31,6 +31,27 @@ Open http://127.0.0.1:3000. Run Ollama with llama3.2:3b installed, or choose Wor
 3. Use History to restore a snapshot or replay it as a new run. Restore, replay, new workflow and load example replace the current browser draft.
 4. Drag between ports to connect agents. Select an edge and press Delete to remove it. Each root runs automatically, including disconnected nodes. Cycles are rejected before execution.
 
+## Documents and retrieval
+
+Run the PostgreSQL setup below and install the local embedding model with `ollama pull all-minilm`. In **Documents** (book icon), upload a trusted file and select the agents allowed to use it. Ask a specific question in Workflow task. Use an Ollama model, since Simulation does not retrieve documents. The Activity tab lists retrieved sources independently of any model-generated citations.
+
+- Supports UTF-8 TXT, Markdown and CSV, DOCX paragraphs and tables, and text-based PDF. Limit 5 MiB, 150 PDF pages and 300 passages per document. No OCR. Split large files first.
+- Relay stores extracted text and embeddings in PostgreSQL under the workflow ID. Original file bytes are not retained. A local Ollama embedding plus keyword overlap ranks assigned passages. Up to four matches enter the prompt with filename, passage number and PDF page where available. Ranking scans the selected passages, so this is intended for small libraries.
+- Removing a document deletes its passages and embeddings. It does not erase previous outputs, logs or agent memory. Old snapshots referencing missing files require reassignment. Keep a workflow snapshot before replacing the local draft.
+- Assignments control direct retrieval only. Agent outputs can pass excerpts to connected agents and tools. Verify quoted facts, review outbound requests and only use trusted files on this single-user server.
+
+## Tool library
+
+Open **Tool library** (blocks icon) and toggle agents on individual cards. External integrations are read-only and each request needs approval. Enter the following optional credentials in the backend .env file and restart the API. Never paste secrets into agent instructions. Token set means a value is present, not that a provider has validated it.
+
+| Variable | Capability |
+| --- | --- |
+| RELAY_GMAIL_TOKEN | Gmail OAuth access token with gmail.readonly. Search up to five snippets. Replace expired tokens manually. |
+| RELAY_SLACK_TOKEN | Slack bot token with channels:history or groups:history. Invite the bot to the channel and provide its channel ID for the latest ten messages. |
+| RELAY_GITHUB_TOKEN | Optional fine-grained token with Issues read access. List open issues for owner/repository. Public repositories work without a token. |
+
+For example, enable GitHub for the researcher and ask it to call github_issues for willblum/Relay. Review the repository name before approving. Provider results are passed to the model and may appear in outputs. Credentials are shared by this local API instance and separate from accounts connected to the chat.
+
 ## Tools, routing and retries
 
 Use a tool-capable Ollama model such as llama3.2:3b. Click an agent and enable only the tools it needs under **Memory and permissions**. Simulation skips tools and persistent memory. A model can choose not to call a tool. Check Activity for actual results.
@@ -63,5 +84,6 @@ The browser polls every 1.2 seconds and displays up to 50 saved runs. SQLite sto
 
 ## Checks
 
-Run npx.cmd tsc --noEmit and the virtual environment’s python -m unittest test_engine test_features. Set $env:TEST_OLLAMA=1 for the real model test. Set TEST_LOCAL=1 to check PostgreSQL and Docker and TEST_SEARCH=1 for an actual public PostgreSQL documentation search. With both servers running and Chrome installed, node smoke.cjs run tests the editor and simulated approval workflow and saves a run to history.
+Run npx.cmd tsc --noEmit and the virtual environment’s python -m unittest test_engine test_features test_knowledge. Set $env:TEST_OLLAMA=1 for the real model test. Set TEST_LOCAL=1 to check PostgreSQL and Docker and TEST_SEARCH=1 for an actual public PostgreSQL documentation search. With both servers running and Chrome installed, node smoke.cjs run tests the editor and simulated approval workflow and saves a run to history.
 
+With the local services and embedding model running, node smoke_knowledge.cjs checks upload, permission assignment, retrieval, citation and deletion with a synthetic handbook. It leaves a sample run in history.
