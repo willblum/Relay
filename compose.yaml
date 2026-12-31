@@ -1,0 +1,12 @@
+services:
+  memory:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: ${RELAY_DB_PASSWORD:?Set RELAY_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:55438:5432"
+    volumes:
+      - memory:/var/lib/postgresql/data
+volumes:
+  memory:

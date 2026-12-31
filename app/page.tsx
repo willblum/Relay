@@ -256,6 +256,25 @@ function Studio() {
     active = live ? runs[0] : r;
   const node = w.nodes.find((a: any) => a.id === panel),
     d = node?.data;
+  const edge = w.edges.find((e: any) => "route:" + e.id === panel);
+  function route(change: any) {
+    const data = { ...edge.data, ...change };
+    edit({
+      edges: w.edges.map((e: any) =>
+        e === edge
+          ? {
+              ...e,
+              data,
+              label:
+                data.op === "always"
+                  ? ""
+                  : data.op + " " + (data.term || "").slice(0, 18),
+            }
+          : e,
+      ),
+    });
+  }
+  const review = useRef<HTMLDialogElement>(null);
   async function refresh() {
     try {
       const data = await (await fetch(api)).json();
@@ -266,7 +285,10 @@ function Studio() {
     }
   }
   useEffect(() => {
-    set(JSON.parse(localStorage.relay || "null") || seed);
+    set({
+      memoryId: crypto.randomUUID(),
+      ...(JSON.parse(localStorage.relay || "null") || seed),
+    });
     select("draft");
     init(true);
     refresh();
@@ -331,7 +353,7 @@ function Studio() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(spec),
+          body: JSON.stringify(action ? { ticket: pending?.ticket } : spec),
         },
       );
       const data = await response.json();
@@ -342,11 +364,14 @@ function Studio() {
       switchTab("Activity");
       await refresh();
     } catch (e: any) {
+      expand(true);
       warn(e.message);
     }
   }
   const events = active?.events || [],
     waiting = active?.waiting[0],
+    pending = active?.pending?.[waiting],
+    tool = pending && pending.name !== "agent",
     status = active?.status || "Idle";
   const nodes = w.nodes.map((n: any) => ({
     ...n,
@@ -360,12 +385,41 @@ function Studio() {
     },
   }));
   function load(spec: any) {
-    edit(spec);
+    edit({ ...spec, memoryId: spec.memoryId || crypto.randomUUID() });
     show("");
     setTimeout(() => f.fitView({ padding: 0.09, maxZoom: 1.15 }), 100);
   }
   return (
     <main>
+      {tool && (
+        <dialog key={pending.ticket} ref={review}>
+          <h3>
+            Review {pending.name} ·{" "}
+            {
+              active.workflow.nodes.find((n: any) => n.id === waiting)?.data
+                .name
+            }
+          </h3>
+          <p>
+            {pending.name === "web_search"
+              ? "This query will be sent to Bing. Check for private information."
+              : "Run this Python code in a temporary Docker container with networking disabled."}
+          </p>
+          <pre>{JSON.stringify(pending.args, null, 2)}</pre>
+          <div className="row">
+            <button onClick={() => run("stop")}>Reject and stop</button>
+            <button
+              className="primary"
+              onClick={() => {
+                review.current?.close();
+                run("approve");
+              }}
+            >
+              Approve tool
+            </button>
+          </div>
+        </dialog>
+      )}
       <header>
         <div className="brand">
           <b className="logo">
@@ -408,21 +462,26 @@ function Studio() {
             <button
               className="primary"
               onClick={() =>
-                run(
-                  waiting
-                    ? "approve"
-                    : status === "Paused"
-                      ? "resume"
-                      : "pause",
-                )
+                tool
+                  ? review.current?.showModal()
+                  : run(
+                      waiting
+                        ? "approve"
+                        : status === "Paused"
+                          ? "resume"
+                          : "pause",
+                    )
               }
             >
-              {waiting
-                ? "Approve " +
-                  w.nodes.find((n: any) => n.id === waiting)?.data.name
-                : status === "Paused"
-                  ? "Resume"
-                  : "Pause"}
+              {tool
+                ? "Review " + pending.name
+                : waiting
+                  ? "Approve " +
+                    active.workflow.nodes.find((n: any) => n.id === waiting)
+                      ?.data.name
+                  : status === "Paused"
+                    ? "Resume"
+                    : "Pause"}
             </button>
           </>
         ) : (
@@ -480,6 +539,7 @@ function Studio() {
                     edges: applyEdgeChanges(c, a.edges),
                   }))
                 }
+                onEdgeClick={(_, e) => show("route:" + e.id)}
                 onConnect={(c) => edit({ edges: addEdge(c, w.edges) })}
                 onNodeClick={(_, n) => !hand && show(n.id)}
                 onPaneClick={() => show("")}
@@ -563,11 +623,13 @@ function Studio() {
                   (active?.workflow || w).nodes.map((n: any) => (
                     <p key={n.id}>
                       <b>{n.data.name}</b>
-                      {active?.outputs[n.id]
-                        ? "Done"
-                        : active?.working.includes(n.id)
-                          ? "Running"
-                          : "Pending"}{" "}
+                      {active?.skipped?.includes(n.id)
+                        ? "Skipped"
+                        : active?.outputs[n.id]
+                          ? "Done"
+                          : active?.working.includes(n.id)
+                            ? "Running"
+                            : "Pending"}{" "}
                       · {n.data.instructions || w.task}
                     </p>
                   ))
@@ -603,7 +665,7 @@ function Studio() {
       {panel && (
         <aside>
           <h3>
-            {d ? "Configure node" : panel}
+            {edge ? "Route condition" : d ? "Configure node" : panel}
             <button onClick={() => show("")}>
               <X />
             </button>
@@ -650,9 +712,11 @@ function Studio() {
               it.
               <br />
               <br />
-              Each node waits for all its inputs. Pause takes effect between
-              model calls. Shared agents can also read earlier shared outputs in
-              this run.
+              Click a connection to set a route condition. Enable tools on each
+              agent and ask it to use them in its instructions. Simulation skips
+              tools and persistent memory. Pause takes effect between model
+              calls. Shared agents can also read earlier shared outputs in this
+              run.
               <br />
               <br />
               History restores the saved graph. Replay starts a fresh execution.
@@ -660,7 +724,35 @@ function Studio() {
             </div>
           ) : (
             <fieldset disabled={live}>
-              {panel === "Agents" ? (
+              {edge ? (
+                <>
+                  <label>
+                    Run destination when source output
+                    <select
+                      value={edge.data?.op || "always"}
+                      onChange={(e) => route({ op: e.target.value })}
+                    >
+                      <option value="always">Always pass</option>
+                      <option value="contains">Contains</option>
+                      <option value="excludes">Does not contain</option>
+                      <option value="equals">Equals</option>
+                    </select>
+                  </label>
+                  {edge.data?.op && edge.data.op !== "always" && (
+                    <label>
+                      Match text
+                      <input
+                        value={edge.data?.term || ""}
+                        onChange={(e) => route({ term: e.target.value })}
+                      />
+                    </label>
+                  )}
+                  <small>
+                    Case insensitive. An agent runs when any incoming route
+                    passes. All branches finish before merging.
+                  </small>
+                </>
+              ) : panel === "Agents" ? (
                 Object.keys(roles)
                   .filter((k) => k !== "Trigger")
                   .map((k) => (
@@ -715,15 +807,32 @@ function Studio() {
                         <option value={local} />
                         <option value="Simulation" />
                       </datalist>
+                      <label>
+                        Retries on temporary model or search errors
+                        <select
+                          value={d.retries ?? 0}
+                          onChange={(e) =>
+                            patch({ retries: Number(e.target.value) })
+                          }
+                        >
+                          {[0, 1, 2, 3].map((x) => (
+                            <option key={x}>{x}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <h4>Memory and permissions</h4>
                       {Object.entries({
                         shared: "Share memory within this run",
+                        remember: "Remember last 3 outputs in PostgreSQL",
+                        web_search: "Web search via Bing · review each query",
+                        python: "Docker Python · review each script",
                         clock: "Allow local clock access",
                         approval: "Require approval before running",
                       }).map(([k, v]) => (
                         <label key={k}>
                           <input
                             type="checkbox"
-                            checked={d[k]}
+                            checked={!!d[k]}
                             onChange={(e) => patch({ [k]: e.target.checked })}
                           />
                           {v}
@@ -755,7 +864,7 @@ function Studio() {
                   />
                 </label>
               )}
-              {(!d || d.role === "Trigger") && (
+              {!edge && (!d || d.role === "Trigger") && (
                 <>
                   <label>
                     Workflow task

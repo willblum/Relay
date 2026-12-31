@@ -438,3 +438,23 @@ input {
     padding: 5px;
   }
 }
+dialog {
+  border: 1px solid #ddd;
+  border-radius: 16px;
+  max-width: min(560px, 95vw);
+  padding: 22px;
+}
+dialog::backdrop {
+  background: #15162466;
+}
+dialog pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f4f4f5;
+  padding: 14px;
+  max-height: 40vh;
+  overflow: auto;
+}
+.logs p {
+  overflow-wrap: anywhere;
+}
