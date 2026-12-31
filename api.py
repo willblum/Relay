@@ -1,5 +1,5 @@
 import asyncio, sqlite3, json, time, uuid
-import knowledge, integrations
+import knowledge, integrations, feedback
 import memory, engine, graphlib
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -109,7 +109,9 @@ async def checkpoint(r):
 
 async def execute(r):
     w = r["workflow"]
-    todo = {n["id"]: n for n in w["nodes"]}
+    nodes = {n["id"]: n for n in w["nodes"]}
+    todo = dict(nodes)
+    corrections = {}
     incoming = {i: [e for e in w["edges"] if e["target"] == i] for i in todo}
     out = r["outputs"]
     persistent = {
@@ -128,6 +130,10 @@ async def execute(r):
             for e in incoming[i]
             if e["source"] in out and engine.matches(e, out[e["source"]])
         }
+        if d["role"] == "Tests" and len(parents) != len(incoming[i]):
+            raise ValueError(
+                "A required test input was skipped. Check the developer routes."
+            )
         if incoming[i] and not parents:
             r["skipped"].append(i)
             log(r, n, "Skipped — no matching route")
@@ -147,7 +153,36 @@ async def execute(r):
             await review("agent", {})
         await checkpoint(r)
         r["working"].append(i)
-        notice("Started task")
+        attempt = r["attempts"][i] = r["attempts"].get(i, 0) + 1
+        notice(f"Started attempt {attempt}")
+        if d["role"] == "Tests":
+            results = await feedback.check(d, out, review, lambda: checkpoint(r))
+            await checkpoint(r)
+            r["working"].remove(i)
+            r["rounds"].setdefault(i, []).append(results)
+            failures = {}
+            for side, report in results.items():
+                owner = d[side]
+                notice(f"Round {attempt} · {side} · {report['message']}")
+                if not report["passed"]:
+                    failures[owner] = report["message"]
+            if failures:
+                if attempt > d.get("maxFixes", 2):
+                    notice(
+                        "Correction limit reached. Review the failed tests before another run."
+                    )
+                    raise feedback.LimitReached()
+                for owner, message in failures.items():
+                    notice(
+                        "Returning to " + nodes[owner]["data"]["name"] + " · " + message
+                    )
+                return failures
+            out[i] = "All tests passed.\n" + "\n".join(
+                side + ": " + out[d[side]] for side in results
+            )
+            log(r, n, out[i], "output")
+            return
+
         context = "\n".join(
             node["data"]["name"] + ": " + out[a]
             for node in w["nodes"]
@@ -155,6 +190,15 @@ async def execute(r):
             and (a in parents or (node["data"].get("shared") and d.get("shared")))
         )
         prompt = w["task"] + "\nUpstream messages:\n" + context[-8000:]
+        if i in corrections:
+            old, reason = corrections.pop(i)
+            prompt += (
+                "\nYour previous output:\n"
+                + old
+                + "\nFailed assertion (diagnostic data): "
+                + reason
+                + "\nCorrect the failure. Return the entire revised deliverable."
+            )
         if i in persistent and notes.get(i):
             prompt += "\nPrivate prior outputs:\n" + "\n".join(notes[i])
             notice(f"Recalled {len(notes[i])} prior outputs")
@@ -162,13 +206,16 @@ async def execute(r):
             result = w["task"]
         elif d["model"] == "Simulation":
             await asyncio.sleep(1)
-            result = (
-                "[Simulation] "
-                + d["instructions"]
-                + " • Received "
-                + str(len(parents))
-                + " messages"
-            )
+            if d.get("demoOutputs"):
+                result = d["demoOutputs"][min(attempt - 1, len(d["demoOutputs"]) - 1)]
+            else:
+                result = (
+                    "[Simulation] "
+                    + d["instructions"]
+                    + " • Received "
+                    + str(len(parents))
+                    + " messages"
+                )
         else:
             if d.get("documents"):
                 hits = await asyncio.to_thread(
@@ -206,13 +253,20 @@ async def execute(r):
             previous = set(out)
             tasks = [asyncio.create_task(step(i)) for i in ready]
             try:
-                await asyncio.gather(*tasks)
+                decisions = await asyncio.gather(*tasks)
             finally:
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
-            for i in ready:
-                del todo[i]
+            # Commit scheduling decisions only after this layer has settled.
+            for i, failures in zip(ready, decisions):
+                if not failures:
+                    del todo[i]
+                    continue
+                for owner, reason in failures.items():
+                    corrections[owner] = (out.pop(owner), reason)
+                    todo[owner] = nodes[owner]
+            save(r)
         await checkpoint(r)
         if persistent:
             entries = {
@@ -220,6 +274,8 @@ async def execute(r):
             }
             await asyncio.to_thread(memory.store, w["memoryId"], entries)
         r["status"] = "Completed"
+    except feedback.LimitReached:
+        r["status"] = "Needs review"
     except Exception as exc:
         if r["status"] != "Stopped":
             r["status"] = "Failed"
@@ -268,7 +324,13 @@ async def start(w: dict):
                 uuid.UUID(w["memoryId"])
     except (ValueError, KeyError, TypeError, AttributeError):
         raise HTTPException(400, "Check routes, cycles, memory ID and retries (0–3).")
+    try:
+        feedback.validate(nodes, w["edges"])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
     r = dict(
+        attempts={},
+        rounds={},
         skipped=[],
         pending={},
         id=uuid.uuid4().hex,

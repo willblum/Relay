@@ -29,7 +29,19 @@ Open http://127.0.0.1:3000. Run Ollama with llama3.2:3b installed, or choose Wor
 1. Edit Workflow task. Click the report writer and enable approval.
 2. Run the workflow. The planner sends its plan to two agents. The writer waits for both outputs and your approval. Inspect Activity before approving. Stop cancels the run.
 3. Use History to restore a snapshot or replay it as a new run. Restore, replay, new workflow and load example replace the current browser draft.
-4. Drag between ports to connect agents. Select an edge and press Delete to remove it. Each root runs automatically, including disconnected nodes. Cycles are rejected before execution.
+4. Drag between ports to connect agents. Select an edge and press Delete to remove it. Each root runs automatically, including disconnected nodes. Direct cycles are rejected before execution. Use a Tests node for bounded feedback.
+
+## Developer feedback loops
+
+1. Start Docker Desktop and pull the sandbox image with `docker pull python:3.13-alpine`. Open **Workflow task → Load feedback example**. Loading an example replaces the current draft. Undo restores it.
+2. Click **Run workflow**, then **Review tests**. Review both Python snippets and the inputs. Approve each round separately. The example uses scripted developer outputs and runs real assertions in Docker. Round one fails the frontend check. Round two retests both outputs. The reviewer starts only after both pass.
+3. Inspect **Tests** in the console for round-by-round results. In the backend developer's simulated outputs, try two lines, first `{"saved":false}` then `{"saved":true}`. Use a single failing line to exercise the limit. Change the developers to an Ollama model for actual AI rewrites.
+
+To build your own, add **Tests** in the toolbar. Connect one or two distinct developer agents directly to it with Always edges. Each developer must have this gate as its only outgoing edge so unverified results cannot flow through a second direct route. Shared memory remains separate from routing. Assign each connected agent to a suite in the gate settings. Connect the gate to your reviewer. No backwards edge is needed.
+
+Each suite runs in its own temporary Python container, with the latest outputs in the string variables `frontend` and `backend`. An unassigned side is an empty string. Write at least one top-level assertion per suite. Give it a useful message. For example, `assert 'aria-label' in frontend, 'Label the search input'`. Only run trusted checks. The runner tests output strings, without mounting repositories, installing dependencies or editing files. A broken test script, missing input or Docker error fails the run. Only assertion failures request revisions.
+
+The scheduler records attempts and suite reports in the run history. It puts just the failing owners back on the work list and includes their previous output and diagnostic in the next prompt. Passing outputs are retained. All configured suites run again to detect regressions. A limit of two permits one initial test round and up to two corrections. The configurable range is 1–5. On exhaustion the run ends as **Needs review** and downstream work stays blocked. Inspect history, edit and start a fresh run. This is separate from HTTP retries. The live queue is in memory and does not resume after a server restart.
 
 ## Documents and retrieval
 
@@ -84,6 +96,8 @@ The browser polls every 1.2 seconds and displays up to 50 saved runs. SQLite sto
 
 ## Checks
 
-Run npx.cmd tsc --noEmit and the virtual environment’s python -m unittest test_engine test_features test_knowledge. Set $env:TEST_OLLAMA=1 for the real model test. Set TEST_LOCAL=1 to check PostgreSQL and Docker and TEST_SEARCH=1 for an actual public PostgreSQL documentation search. With both servers running and Chrome installed, node smoke.cjs run tests the editor and simulated approval workflow and saves a run to history.
+Run npx.cmd tsc --noEmit and the virtual environment’s python -m unittest test_engine test_features test_knowledge test_feedback. Set $env:TEST_OLLAMA=1 for the real model test. Set TEST_LOCAL=1 to check PostgreSQL and Docker and TEST_SEARCH=1 for an actual public PostgreSQL documentation search. With both servers running and Chrome installed, node smoke.cjs run tests the editor and simulated approval workflow and saves a run to history.
 
 With the local services and embedding model running, node smoke_knowledge.cjs checks upload, permission assignment, retrieval, citation and deletion with a synthetic handbook. It leaves a sample run in history.
+
+Run node smoke_feedback.cjs with both services and Docker running for a browser test of the feedback example. It verifies the sample scripts before approving them and leaves a test run in history.

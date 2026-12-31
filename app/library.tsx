@@ -80,7 +80,9 @@ export function Library({ mode, w, live, edit }: any) {
     [status, setStatus] = useState<Record<string, boolean>>({}),
     [busy, setBusy] = useState("Loading…"),
     [error, warn] = useState("");
-  const agents = w.nodes.filter((n: any) => n.data.role !== "Trigger");
+  const agents = w.nodes.filter(
+    (n: any) => !["Trigger", "Tests"].includes(n.data.role),
+  );
   useEffect(() => {
     request(docs ? path : "/integrations")
       .then((data) => (docs ? setFiles(data) : setStatus(data)))

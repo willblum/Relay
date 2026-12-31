@@ -633,3 +633,48 @@ select:focus-visible {
     padding: 7px;
   }
 }
+.suite textarea {
+  font:
+    13px/1.6 Consolas,
+    monospace;
+}
+.logs .failed strong {
+  color: #ff9e89;
+}
+.logs .passed strong,
+.foot b {
+  color: var(--mint);
+}
+dialog {
+  max-height: 85dvh;
+  overflow: auto;
+}
+.toolbar {
+  white-space: nowrap;
+}
+@media (max-width: 540px) {
+  .tabs .status {
+    display: none;
+  }
+  .tabs {
+    gap: 2px;
+  }
+  .tabs button {
+    font-size: 11px;
+  }
+  .toolbar {
+    padding: 2px;
+    gap: 0;
+  }
+  .toolbar button {
+    font-size: 11px;
+    padding: 6px;
+  }
+}
+
+.card.blocked {
+  border-color: #ff947d;
+}
+.card.blocked i {
+  background: #ff947d;
+}

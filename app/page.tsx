@@ -44,6 +44,8 @@ import {
   CheckSquare,
 } from "lucide-react";
 
+import { checks, TestSettings, Reports } from "./feedback";
+import { FlaskConical } from "lucide-react";
 const local = "llama3.2:3b";
 const roles: any = {
   Manager: [
@@ -70,6 +72,11 @@ const roles: any = {
     "#ffcb76",
     "#47361c",
     "000010000/011111110/011111110/111111111/111111111/011111110/001000100",
+  ],
+  Tests: [
+    "#5afbd1",
+    "#134137",
+    "001111100/000101000/000101000/001111100/010000010/100111001/111111111",
   ],
   Trigger: ["#42ffbb", "#154433", ""],
 };
@@ -118,7 +125,13 @@ function Card({ data: d, selected }: any) {
         <Avatar role={d.role} />
         <div className="grow">
           <strong>{d.name}</strong>
-          <small>{trigger ? "Trigger" : d.role + " agent"}</small>
+          <small>
+            {d.role === "Tests"
+              ? "Test gate"
+              : trigger
+                ? "Trigger"
+                : d.role + " agent"}
+          </small>
         </div>
         <Ellipsis className="dots" size={17} />
       </div>
@@ -127,11 +140,16 @@ function Card({ data: d, selected }: any) {
         <span className="grow">
           {trigger
             ? "Manual run"
-            : d.model === local
-              ? "Llama 3.2 3B"
-              : d.model}
+            : d.state === "blocked"
+              ? "Needs review"
+              : d.role === "Tests"
+                ? "Docker · " + (d.maxFixes ?? 2) + " fixes"
+                : d.model === local
+                  ? "Llama 3.2 3B"
+                  : d.model}
         </span>
         {d.approval && <ShieldCheck size={15} />}
+        {d.attempt > 1 && <b>×{d.attempt}</b>}
         <i />
       </div>
       <Handle type="source" position={Position.Right} />
@@ -159,7 +177,59 @@ function make(
       shared: false,
       approval: false,
       clock: false,
+      ...(role === "Tests" ? checks : {}),
     },
+  };
+}
+function example() {
+  const dev = (
+    id: string,
+    y: number,
+    name: string,
+    instructions: string,
+    demoOutputs: string[],
+  ) => {
+    const n = make(id, 319, y, name, "Agent", instructions);
+    return { ...n, data: { ...n.data, model: "Simulation", demoOutputs } };
+  };
+  const reviewer = make(
+    "ship",
+    968,
+    110,
+    "Reviewer",
+    "Writer",
+    "Summarize the verified changes.",
+  );
+  const gate = make("qa", 643, 110, "Save tests", "Tests", "");
+  return {
+    name: "Save form · Feedback demo",
+    task: "Build a Save button and its success response. Return only the requested artifact.",
+    nodes: [
+      make("start", 0, 110, "Start", "Trigger", ""),
+      dev(
+        "ui",
+        0,
+        "Frontend developer",
+        "Return only HTML for a Save button.",
+        ["<div>Save</div>", "<button>Save</button>"],
+      ),
+      dev(
+        "api",
+        220,
+        "Backend developer",
+        'Return only JSON with a boolean "saved" field set to true.',
+        ['{"saved":true}'],
+      ),
+      { ...gate, data: { ...gate.data, frontend: "ui", backend: "api" } },
+      { ...reviewer, data: { ...reviewer.data, model: "Simulation" } },
+    ],
+    edges: [
+      ["start", "ui"],
+      ["start", "api"],
+      ["ui", "qa"],
+      ["api", "qa"],
+      ["qa", "ship"],
+    ].map(([source, target]) => ({ source, target, id: source + target })),
   };
 }
 const seed = {
@@ -345,7 +415,9 @@ function Studio() {
           p.y,
           "New " + role.toLowerCase(),
           role,
-          "Complete the assigned task based on the incoming messages.",
+          role === "Tests"
+            ? ""
+            : "Complete the assigned task based on the incoming messages.",
         ),
       ],
     });
@@ -387,11 +459,17 @@ function Studio() {
     ...n,
     data: {
       ...n.data,
-      state: active?.outputs[n.id]
-        ? "done"
-        : active?.working.includes(n.id)
-          ? "busy"
-          : "",
+      attempt: active?.attempts?.[n.id],
+      state:
+        status === "Needs review" &&
+        active?.rounds?.[n.id] &&
+        !active.outputs[n.id]
+          ? "blocked"
+          : active?.outputs[n.id]
+            ? "done"
+            : active?.working.includes(n.id)
+              ? "busy"
+              : "",
     },
   }));
   function load(spec: any) {
@@ -411,15 +489,28 @@ function Studio() {
             }
           </h3>
           <p>
-            {pending.name === "web_search"
-              ? "This query will be sent to Bing. Check for private information."
-              : pending.name !== "python"
-                ? "Read from " +
-                  toolNames[pending.name] +
-                  ". The arguments below go to this service. Results enter the model context and may appear in saved outputs."
-                : "Run this Python code in a temporary Docker container with networking disabled."}
+            {pending.name === "tests"
+              ? "Run these Python checks in isolated Docker containers against the displayed outputs. Only approve trusted checks."
+              : pending.name === "web_search"
+                ? "This query will be sent to Bing. Check for private information."
+                : pending.name !== "python"
+                  ? "Read from " +
+                    toolNames[pending.name] +
+                    ". The arguments below go to this service. Results enter the model context and may appear in saved outputs."
+                  : "Run this Python code in a temporary Docker container with networking disabled."}
           </p>
-          <pre>{JSON.stringify(pending.args, null, 2)}</pre>
+          {pending.name === "tests" ? (
+            Object.entries(pending.args.suites).map(([side, code]: any) => (
+              <div key={side}>
+                <b>{side} test</b>
+                <pre>{code}</pre>
+                <b>Current output</b>
+                <pre>{pending.args.outputs[side]}</pre>
+              </div>
+            ))
+          ) : (
+            <pre>{JSON.stringify(pending.args, null, 2)}</pre>
+          )}
           <div className="row">
             <button onClick={() => run("stop")}>Reject and stop</button>
             <button
@@ -429,7 +520,7 @@ function Studio() {
                 run("approve");
               }}
             >
-              Approve tool
+              {pending.name === "tests" ? "Run tests" : "Approve tool"}
             </button>
           </div>
         </dialog>
@@ -592,6 +683,14 @@ function Studio() {
                 <Plus />
                 Add agent
               </button>
+              <button
+                title="Add Tests node"
+                disabled={live}
+                onClick={() => add("Tests")}
+              >
+                <FlaskConical />
+                Tests
+              </button>
             </div>
             <button className="task bar" onClick={() => show("Workflow")}>
               <CheckSquare />
@@ -600,7 +699,7 @@ function Studio() {
           </div>
           <section className={open ? "expanded" : ""}>
             <div className="tabs">
-              {["Activity", "Tasks", "Output"].map((s, i) => (
+              {["Activity", "Tasks", "Tests", "Output"].map((s, i) => (
                 <button
                   className={s === tab ? "tab" : ""}
                   key={s}
@@ -640,18 +739,32 @@ function Studio() {
             {open && (
               <div className="logs">
                 {error && <p onClick={() => warn("")}>{error} ×</p>}
-                {tab === "Tasks" ? (
+                {tab === "Tests" ? (
+                  <Reports run={active} />
+                ) : tab === "Tasks" ? (
                   (active?.workflow || w).nodes.map((n: any) => (
                     <p key={n.id}>
-                      <b>{n.data.name}</b>
+                      <b>
+                        {n.data.name}{" "}
+                        {active?.attempts?.[n.id]
+                          ? "×" + active.attempts[n.id]
+                          : ""}
+                      </b>
                       {active?.skipped?.includes(n.id)
                         ? "Skipped"
                         : active?.outputs[n.id]
                           ? "Done"
                           : active?.working.includes(n.id)
                             ? "Running"
-                            : "Pending"}{" "}
-                      · {n.data.instructions || w.task}
+                            : status === "Needs review"
+                              ? active?.rounds?.[n.id]
+                                ? "Needs review"
+                                : "Blocked"
+                              : "Pending"}{" "}
+                      ·{" "}
+                      {n.data.role === "Tests"
+                        ? "Docker assertions"
+                        : n.data.instructions || w.task}
                     </p>
                   ))
                 ) : events.length ? (
@@ -745,11 +858,12 @@ function Studio() {
               it.
               <br />
               <br />
-              Click a connection to set a route condition. Enable tools on each
-              agent and ask it to use them in its instructions. Simulation skips
-              tools and persistent memory. Pause takes effect between model
-              calls. Shared agents can also read earlier shared outputs in this
-              run.
+              Use Tests to return failed outputs to their developers. Try
+              Workflow task → Load feedback example. Click a connection to set a
+              route condition. Enable tools on each agent and ask it to use them
+              in its instructions. Simulation skips tools and persistent memory.
+              Pause takes effect between model calls. Shared agents can also
+              read earlier shared outputs in this run.
               <br />
               <br />
               History restores the saved graph. Replay starts a fresh execution.
@@ -804,102 +918,125 @@ function Studio() {
                       onChange={(e) => patch({ name: e.target.value })}
                     />
                   </label>
-                  {d.role !== "Trigger" && (
-                    <>
-                      <label>
-                        Role
-                        <select
-                          value={d.role}
-                          onChange={(e) => patch({ role: e.target.value })}
-                        >
-                          {Object.keys(roles)
-                            .filter((k) => k !== "Trigger")
-                            .map((k) => (
-                              <option key={k}>{k}</option>
-                            ))}
-                        </select>
-                      </label>
-                      <label>
-                        Instructions
-                        <textarea
-                          value={d.instructions}
-                          onChange={(e) =>
-                            patch({ instructions: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label>
-                        Ollama model or Simulation
-                        <input
-                          list="models"
-                          value={d.model}
-                          onChange={(e) => patch({ model: e.target.value })}
-                        />
-                      </label>
-                      <datalist id="models">
-                        <option value={local} />
-                        <option value="Simulation" />
-                      </datalist>
-                      <label>
-                        Retries on temporary model or search errors
-                        <select
-                          value={d.retries ?? 0}
-                          onChange={(e) =>
-                            patch({ retries: Number(e.target.value) })
-                          }
-                        >
-                          {[0, 1, 2, 3].map((x) => (
-                            <option key={x}>{x}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        className="access"
-                        onClick={() => show("Documents")}
-                      >
-                        <BookOpen /> Documents · {d.documents?.length || 0}
-                      </button>
-                      <button
-                        className="access"
-                        onClick={() => show("Tool library")}
-                      >
-                        <Blocks /> Tool library ·{" "}
-                        {Object.keys(toolNames).filter((k) => d[k]).length}{" "}
-                        enabled
-                      </button>
-                      <h4>Memory and permissions</h4>
-                      {Object.entries({
-                        shared: "Share memory within this run",
-                        remember: "Remember last 3 outputs in PostgreSQL",
-                        web_search: "Web search via Bing · review each query",
-                        python: "Docker Python · review each script",
-                        clock: "Allow local clock access",
-                        approval: "Require approval before running",
-                      }).map(([k, v]) => (
-                        <label key={k}>
-                          <input
-                            type="checkbox"
-                            checked={!!d[k]}
-                            onChange={(e) => patch({ [k]: e.target.checked })}
-                          />
-                          {v}
+                  {d.role === "Tests" ? (
+                    <TestSettings w={w} node={node} patch={patch} />
+                  ) : (
+                    d.role !== "Trigger" && (
+                      <>
+                        <label>
+                          Role
+                          <select
+                            value={d.role}
+                            onChange={(e) => patch({ role: e.target.value })}
+                          >
+                            {Object.keys(roles)
+                              .filter((k) => k !== "Trigger" && k !== "Tests")
+                              .map((k) => (
+                                <option key={k}>{k}</option>
+                              ))}
+                          </select>
                         </label>
-                      ))}
-                      <button
-                        onClick={() => {
-                          edit({
-                            nodes: w.nodes.filter((n: any) => n !== node),
-                            edges: w.edges.filter(
-                              (e: any) => ![e.source, e.target].includes(panel),
-                            ),
-                          });
-                          show("");
-                        }}
-                      >
-                        <Trash2 />
-                        Delete agent
-                      </button>
-                    </>
+                        <label>
+                          Instructions
+                          <textarea
+                            value={d.instructions}
+                            onChange={(e) =>
+                              patch({ instructions: e.target.value })
+                            }
+                          />
+                        </label>
+                        {d.demoOutputs && d.model === "Simulation" && (
+                          <label>
+                            Simulated outputs · one per attempt
+                            <textarea
+                              value={d.demoOutputs.join("\n")}
+                              onChange={(e) =>
+                                patch({
+                                  demoOutputs: e.target.value.split("\n"),
+                                })
+                              }
+                            />
+                            <small>
+                              The last line repeats. Switch to an Ollama model
+                              for AI corrections.
+                            </small>
+                          </label>
+                        )}
+                        <label>
+                          Ollama model or Simulation
+                          <input
+                            list="models"
+                            value={d.model}
+                            onChange={(e) => patch({ model: e.target.value })}
+                          />
+                        </label>
+                        <datalist id="models">
+                          <option value={local} />
+                          <option value="Simulation" />
+                        </datalist>
+                        <label>
+                          Retries on temporary model or search errors
+                          <select
+                            value={d.retries ?? 0}
+                            onChange={(e) =>
+                              patch({ retries: Number(e.target.value) })
+                            }
+                          >
+                            {[0, 1, 2, 3].map((x) => (
+                              <option key={x}>{x}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <button
+                          className="access"
+                          onClick={() => show("Documents")}
+                        >
+                          <BookOpen /> Documents · {d.documents?.length || 0}
+                        </button>
+                        <button
+                          className="access"
+                          onClick={() => show("Tool library")}
+                        >
+                          <Blocks /> Tool library ·{" "}
+                          {Object.keys(toolNames).filter((k) => d[k]).length}{" "}
+                          enabled
+                        </button>
+                        <h4>Memory and permissions</h4>
+                        {Object.entries({
+                          shared: "Share memory within this run",
+                          remember: "Remember last 3 outputs in PostgreSQL",
+                          web_search: "Web search via Bing · review each query",
+                          python: "Docker Python · review each script",
+                          clock: "Allow local clock access",
+                          approval: "Require approval before running",
+                        }).map(([k, v]) => (
+                          <label key={k}>
+                            <input
+                              type="checkbox"
+                              checked={!!d[k]}
+                              onChange={(e) => patch({ [k]: e.target.checked })}
+                            />
+                            {v}
+                          </label>
+                        ))}
+                      </>
+                    )
+                  )}
+                  {d.role !== "Trigger" && (
+                    <button
+                      onClick={() => {
+                        edit({
+                          nodes: w.nodes.filter((n: any) => n !== node),
+                          edges: w.edges.filter(
+                            (e: any) => ![e.source, e.target].includes(panel),
+                          ),
+                        });
+                        show("");
+                      }}
+                    >
+                      <Trash2 />
+                      Delete agent
+                    </button>
                   )}
                 </>
               ) : (
@@ -954,6 +1091,14 @@ function Studio() {
                     New blank workflow
                   </button>
                   <button onClick={() => load(seed)}>Load example</button>
+                  <button className="access" onClick={() => load(example())}>
+                    <FlaskConical />
+                    Load feedback example
+                  </button>
+                  <small>
+                    Simulated developers and real Docker tests. Replaces this
+                    draft. Undo restores it.
+                  </small>
                 </>
               )}
             </fieldset>
