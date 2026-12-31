@@ -1,0 +1,10 @@
+node_modules
+.next
+.venv
+*.log
+*.db
+__pycache__
+.env*
+*.tsbuildinfo
+check.png
+next-env.d.ts

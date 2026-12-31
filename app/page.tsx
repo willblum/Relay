@@ -1,0 +1,809 @@
+"use client";
+import { useState, useEffect, useRef } from "react";
+import {
+  ReactFlow,
+  Background,
+  Handle,
+  Position,
+  addEdge,
+  applyNodeChanges,
+  applyEdgeChanges,
+  ReactFlowProvider,
+  useReactFlow,
+  useViewport,
+} from "@xyflow/react";
+import {
+  Workflow,
+  History,
+  Settings2,
+  Plus,
+  Minus,
+  Maximize,
+  Play,
+  Square,
+  ChevronDown,
+  ChevronUp,
+  CloudCheck,
+  MousePointer2,
+  Hand,
+  Undo2,
+  Redo2,
+  Ellipsis,
+  Zap,
+  Activity,
+  Coins,
+  Timer,
+  X,
+  Trash2,
+  CircleHelp,
+  ShieldCheck,
+  Box,
+  Terminal,
+  LayoutGrid,
+  CheckSquare,
+} from "lucide-react";
+
+const local = "llama3.2:3b";
+const roles: any = {
+  Manager: [
+    "#7741db",
+    "#ede5ff",
+    "001000100/101111101/111111111/111111111/111111111/011111110/001101100",
+  ],
+  Researcher: [
+    "#1670d9",
+    "#deeeff",
+    "000010000/000111000/011111110/111111111/111111111/101111101/001000100",
+  ],
+  Analyst: [
+    "#008a69",
+    "#d6f6eb",
+    "001000100/000101000/011111110/111111111/111111111/011111110/010101010",
+  ],
+  Writer: [
+    "#dc4684",
+    "#ffe3ee",
+    "000011000/001111100/011111110/111111111/111111111/111111111/101010101",
+  ],
+  Agent: [
+    "#c37800",
+    "#fff1cc",
+    "000010000/011111110/011111110/111111111/111111111/011111110/001000100",
+  ],
+  Trigger: ["#ed581e", "#ffebdc", ""],
+};
+function Avatar({ role }: { role: string }) {
+  const [color, background, pixels] = roles[role];
+  return (
+    <span className="avatar" style={{ background, color }}>
+      {role === "Trigger" ? (
+        <Zap fill="currentColor" size={22} />
+      ) : (
+        <svg width="27" viewBox="0 0 9 7" shapeRendering="crispEdges">
+          {pixels
+            .split("/")
+            .map((s: string, y: number) =>
+              s
+                .split("")
+                .map(
+                  (b, x) =>
+                    b === "1" && (
+                      <rect
+                        key={x + "," + y}
+                        x={x}
+                        y={y}
+                        width="1"
+                        height="1"
+                        fill={
+                          y === 3 && (x === 2 || x === 6)
+                            ? "white"
+                            : "currentColor"
+                        }
+                      />
+                    ),
+                ),
+            )}
+        </svg>
+      )}
+    </span>
+  );
+}
+function Card({ data: d, selected }: any) {
+  let trigger = d.role === "Trigger";
+  return (
+    <div className={"card " + (selected ? "selected " : "") + d.state}>
+      {!trigger && <Handle type="target" position={Position.Left} />}
+      <div className="row">
+        <Avatar role={d.role} />
+        <div className="grow">
+          <strong>{d.name}</strong>
+          <small>{trigger ? "Trigger" : d.role + " agent"}</small>
+        </div>
+        <Ellipsis className="dots" size={17} />
+      </div>
+      <div className="foot">
+        {trigger ? <MousePointer2 size={15} /> : <Box size={15} />}
+        <span className="grow">
+          {trigger
+            ? "Manual run"
+            : d.model === local
+              ? "Llama 3.2 3B"
+              : d.model}
+        </span>
+        {d.approval && <ShieldCheck size={15} />}
+        <i />
+      </div>
+      <Handle type="source" position={Position.Right} />
+    </div>
+  );
+}
+const types = { agent: Card };
+function make(
+  id: string,
+  x: number,
+  y: number,
+  name: string,
+  role: string,
+  instructions: string,
+) {
+  return {
+    id,
+    type: "agent",
+    position: { x, y },
+    data: {
+      name,
+      role,
+      instructions,
+      model: local,
+      shared: false,
+      approval: false,
+      clock: false,
+    },
+  };
+}
+const seed = {
+  name: "Market research",
+  task: "Assess the market for an AI meeting assistant for small businesses. Identify opportunities, risks, and a practical launch recommendation.",
+  nodes: [
+    make("1", 0, 110, "Start", "Trigger", ""),
+    make(
+      "2",
+      305,
+      110,
+      "Planner",
+      "Manager",
+      "Turn the request into a short research plan. Assign separate research and analysis tasks.",
+    ),
+    make(
+      "3",
+      625,
+      0,
+      "Researcher",
+      "Researcher",
+      "Follow the research plan. Summarize customer needs and competitors from existing knowledge. Flag uncertain claims.",
+    ),
+    make(
+      "4",
+      625,
+      220,
+      "Analyst",
+      "Analyst",
+      "Follow the plan. Analyze risks, pricing and opportunities. Label assumptions.",
+    ),
+    make(
+      "5",
+      945,
+      110,
+      "Report writer",
+      "Writer",
+      "Combine both findings into an executive brief with a launch recommendation.",
+    ),
+  ],
+  edges: ["12", "23", "24", "35", "45"].map((id) => ({
+    id,
+    source: id[0],
+    target: id[1],
+  })),
+};
+const api = "http://127.0.0.1:8012/runs";
+function Zoom() {
+  const f = useReactFlow(),
+    { zoom } = useViewport();
+  return (
+    <div className="zoom bar">
+      <button title="Zoom out" onClick={() => f.zoomOut()}>
+        <Minus />
+      </button>
+      {Math.round(zoom * 100)}%
+      <button title="Zoom in" onClick={() => f.zoomIn()}>
+        <Plus />
+      </button>
+      <em />
+      <button
+        title="Fit workflow"
+        onClick={() => f.fitView({ padding: 0.09, maxZoom: 1.15 })}
+      >
+        <Maximize />
+      </button>
+    </div>
+  );
+}
+export default function Page() {
+  return (
+    <ReactFlowProvider>
+      <Studio />
+    </ReactFlowProvider>
+  );
+}
+function Studio() {
+  const [w, set] = useState<any>(seed),
+    [panel, show] = useState(""),
+    [runs, history] = useState<any[]>([]),
+    [view, select] = useState(""),
+    [hand, pan] = useState(false),
+    [tab, switchTab] = useState("Activity"),
+    [open, expand] = useState(true),
+    [online, connect] = useState(false),
+    [error, warn] = useState(""),
+    [ready, init] = useState(false);
+  const past = useRef<any[]>([]),
+    future = useRef<any[]>([]),
+    f = useReactFlow(),
+    area = useRef<HTMLDivElement>(null);
+  const r =
+      view === "draft" ? undefined : runs.find((a) => a.id === view) || runs[0],
+    live = ["Running", "Approval", "Paused"].includes(runs[0]?.status),
+    active = live ? runs[0] : r;
+  const node = w.nodes.find((a: any) => a.id === panel),
+    d = node?.data;
+  async function refresh() {
+    try {
+      const data = await (await fetch(api)).json();
+      history(data);
+      connect(true);
+    } catch {
+      connect(false);
+    }
+  }
+  useEffect(() => {
+    set(JSON.parse(localStorage.relay || "null") || seed);
+    select("draft");
+    init(true);
+    refresh();
+    let t = setInterval(refresh, 1200);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (ready) localStorage.relay = JSON.stringify(w);
+  }, [w, ready]);
+  function remember() {
+    past.current = [...past.current.slice(-50), w];
+    future.current = [];
+  }
+  function edit(changes: any) {
+    select("draft");
+    remember();
+    set({ ...w, ...changes });
+  }
+  function patch(change: any) {
+    edit({
+      nodes: w.nodes.map((a: any) =>
+        a === node ? { ...a, data: { ...d, ...change } } : a,
+      ),
+    });
+  }
+  function restore(back: boolean) {
+    select("draft");
+    const [from, to] = back ? [past, future] : [future, past];
+    if (from.current.length) {
+      to.current.push(w);
+      set(from.current.pop());
+      show("");
+    }
+  }
+  function add(role = "Agent") {
+    let id = crypto.randomUUID(),
+      rect = area.current!.getBoundingClientRect();
+    let p = f.screenToFlowPosition({
+      x: rect.left + rect.width * 0.38,
+      y: rect.top + rect.height * 0.73,
+    });
+    edit({
+      nodes: [
+        ...w.nodes,
+        make(
+          id,
+          p.x,
+          p.y,
+          "New " + role.toLowerCase(),
+          role,
+          "Complete the assigned task based on the incoming messages.",
+        ),
+      ],
+    });
+    show(id);
+  }
+  async function run(action = "", spec = w) {
+    warn("");
+    try {
+      const response = await fetch(
+        api + (action ? "/" + active.id + "/" + action : ""),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(spec),
+        },
+      );
+      const data = await response.json();
+      if (!response.ok) throw Error(data.detail);
+      select("");
+      show("");
+      expand(true);
+      switchTab("Activity");
+      await refresh();
+    } catch (e: any) {
+      warn(e.message);
+    }
+  }
+  const events = active?.events || [],
+    waiting = active?.waiting[0],
+    status = active?.status || "Idle";
+  const nodes = w.nodes.map((n: any) => ({
+    ...n,
+    data: {
+      ...n.data,
+      state: active?.outputs[n.id]
+        ? "done"
+        : active?.working.includes(n.id)
+          ? "busy"
+          : "",
+    },
+  }));
+  function load(spec: any) {
+    edit(spec);
+    show("");
+    setTimeout(() => f.fitView({ padding: 0.09, maxZoom: 1.15 }), 100);
+  }
+  return (
+    <main>
+      <header>
+        <div className="brand">
+          <b className="logo">
+            <u />
+            <u />
+            <u />
+          </b>
+          Relay
+        </div>
+        <em />
+        <button className="title" onClick={() => show("Workflow")}>
+          {w.name}
+          <ChevronDown />
+        </button>
+        <div className="grow" />
+        <span className="saved">
+          <CloudCheck />
+          Saved locally
+        </span>
+        <em />
+        <button
+          title="Undo"
+          disabled={!past.current.length || live}
+          onClick={() => restore(true)}
+        >
+          <Undo2 />
+        </button>
+        <button
+          title="Redo"
+          disabled={!future.current.length || live}
+          onClick={() => restore(false)}
+        >
+          <Redo2 />
+        </button>
+        {live ? (
+          <>
+            <button onClick={() => run("stop")} title="Stop">
+              <Square />
+            </button>
+            <button
+              className="primary"
+              onClick={() =>
+                run(
+                  waiting
+                    ? "approve"
+                    : status === "Paused"
+                      ? "resume"
+                      : "pause",
+                )
+              }
+            >
+              {waiting
+                ? "Approve " +
+                  w.nodes.find((n: any) => n.id === waiting)?.data.name
+                : status === "Paused"
+                  ? "Resume"
+                  : "Pause"}
+            </button>
+          </>
+        ) : (
+          <button className="primary" onClick={() => run()}>
+            <Play size={15} fill="currentColor" />
+            Run workflow
+          </button>
+        )}
+      </header>
+      <div className="body">
+        <nav>
+          {[
+            ["Canvas", Workflow],
+            ["Agents", LayoutGrid],
+            ["History", History],
+            ["Workflow", Settings2],
+            ["Help", CircleHelp],
+          ].map(([label, Icon]: any) => (
+            <button
+              key={label}
+              title={label}
+              className={(panel || "Canvas") === label ? "on" : ""}
+              onClick={() => show(label === "Canvas" ? "" : label)}
+            >
+              <Icon />
+            </button>
+          ))}
+          <span className="user">JD</span>
+        </nav>
+        <article>
+          <div className="canvas" ref={area}>
+            {ready && (
+              <ReactFlow
+                nodes={nodes}
+                edges={w.edges}
+                nodeTypes={types}
+                fitView
+                fitViewOptions={{ padding: 0.09, maxZoom: 1.15 }}
+                minZoom={0.2}
+                nodesDraggable={!hand && !live}
+                nodesConnectable={!live}
+                panOnDrag={hand ? true : [1, 2]}
+                selectionOnDrag={!hand}
+                deleteKeyCode={live ? null : ["Backspace", "Delete"]}
+                onNodeDragStart={remember}
+                onNodesChange={(c) =>
+                  set((a: any) => ({
+                    ...a,
+                    nodes: applyNodeChanges(c, a.nodes),
+                  }))
+                }
+                onEdgesChange={(c) =>
+                  set((a: any) => ({
+                    ...a,
+                    edges: applyEdgeChanges(c, a.edges),
+                  }))
+                }
+                onConnect={(c) => edit({ edges: addEdge(c, w.edges) })}
+                onNodeClick={(_, n) => !hand && show(n.id)}
+                onPaneClick={() => show("")}
+                defaultEdgeOptions={{
+                  style: { stroke: "#989da7", strokeWidth: 1.7 },
+                }}
+              >
+                <Background gap={20} size={1.1} color="#d0d1d4" />
+                <Zoom />
+              </ReactFlow>
+            )}
+            <div className="toolbar bar">
+              <button
+                title="Select"
+                className={!hand ? "on" : ""}
+                onClick={() => pan(false)}
+              >
+                <MousePointer2 fill="currentColor" />
+              </button>
+              <button
+                title="Pan"
+                className={hand ? "on" : ""}
+                onClick={() => pan(true)}
+              >
+                <Hand />
+              </button>
+              <em />
+              <button disabled={live} onClick={() => add()}>
+                <Plus />
+                Add agent
+              </button>
+            </div>
+            <button className="task bar" onClick={() => show("Workflow")}>
+              <CheckSquare />
+              Workflow task
+            </button>
+          </div>
+          <section className={open ? "expanded" : ""}>
+            <div className="tabs">
+              {["Activity", "Tasks", "Output"].map((s, i) => (
+                <button
+                  className={s === tab ? "tab" : ""}
+                  key={s}
+                  onClick={() => {
+                    switchTab(s);
+                    expand(true);
+                  }}
+                >
+                  {i === 0 && <Activity />}
+                  {s}
+                </button>
+              ))}
+              <div className="grow" />
+              <span className="status">
+                <i />
+                {online ? status : "Offline"}
+              </span>
+              <em />
+              <span>
+                <Timer />
+                {active
+                  ? Math.floor(
+                      ((active.end || Date.now()) - active.start) / 1000,
+                    )
+                  : 0}
+                s
+              </span>
+              <span>
+                <Coins />
+                {active?.tokens || 0} tokens
+              </span>
+              <span>$0.00</span>
+              <button title="Toggle console" onClick={() => expand(!open)}>
+                {open ? <ChevronDown /> : <ChevronUp />}
+              </button>
+            </div>
+            {open && (
+              <div className="logs">
+                {error && <p onClick={() => warn("")}>{error} ×</p>}
+                {tab === "Tasks" ? (
+                  (active?.workflow || w).nodes.map((n: any) => (
+                    <p key={n.id}>
+                      <b>{n.data.name}</b>
+                      {active?.outputs[n.id]
+                        ? "Done"
+                        : active?.working.includes(n.id)
+                          ? "Running"
+                          : "Pending"}{" "}
+                      · {n.data.instructions || w.task}
+                    </p>
+                  ))
+                ) : events.length ? (
+                  [...events]
+                    .reverse()
+                    .filter((e) => tab === "Activity" || e.kind === "output")
+                    .map((e, i) => (
+                      <p key={i}>
+                        <time>
+                          {new Date(e.at).toLocaleTimeString("en-GB")}
+                        </time>
+                        <b>{e.name}</b>
+                        {e.msg}
+                      </p>
+                    ))
+                ) : (
+                  <p>
+                    <Terminal />
+                    <b>
+                      {tab === "Activity" ? "Workflow ready" : "No output yet"}
+                    </b>
+                    {tab === "Activity"
+                      ? "Run the workflow to see live agent activity."
+                      : "Agent responses will appear here."}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        </article>
+      </div>
+      {panel && (
+        <aside>
+          <h3>
+            {d ? "Configure node" : panel}
+            <button onClick={() => show("")}>
+              <X />
+            </button>
+          </h3>
+          {panel === "History" ? (
+            runs.length ? (
+              runs.map((a) => (
+                <div className="entry" key={a.id}>
+                  <strong>
+                    {a.workflow.name} · {a.status}
+                  </strong>
+                  <small>
+                    {new Date(a.start).toLocaleString()} · {a.tokens} tokens
+                  </small>
+                  <button
+                    disabled={live}
+                    onClick={() => {
+                      load(a.workflow);
+                      select(a.id);
+                      expand(true);
+                      switchTab("Activity");
+                    }}
+                  >
+                    Restore & inspect
+                  </button>
+                  <button
+                    disabled={live}
+                    onClick={() => {
+                      load(a.workflow);
+                      run("", a.workflow);
+                    }}
+                  >
+                    Replay
+                  </button>
+                </div>
+              ))
+            ) : (
+              "No runs yet."
+            )
+          ) : panel === "Help" ? (
+            <div>
+              Click a node to edit it. Drag from its right port to another
+              node’s left port. Select an edge and press Delete to disconnect
+              it.
+              <br />
+              <br />
+              Each node waits for all its inputs. Pause takes effect between
+              model calls. Shared agents can also read earlier shared outputs in
+              this run.
+              <br />
+              <br />
+              History restores the saved graph. Replay starts a fresh execution.
+              Local inference has no API charge.
+            </div>
+          ) : (
+            <fieldset disabled={live}>
+              {panel === "Agents" ? (
+                Object.keys(roles)
+                  .filter((k) => k !== "Trigger")
+                  .map((k) => (
+                    <button className="entry" key={k} onClick={() => add(k)}>
+                      <Avatar role={k} />
+                      {k}
+                      <Plus />
+                    </button>
+                  ))
+              ) : d ? (
+                <>
+                  <label>
+                    Name
+                    <input
+                      value={d.name}
+                      onChange={(e) => patch({ name: e.target.value })}
+                    />
+                  </label>
+                  {d.role !== "Trigger" && (
+                    <>
+                      <label>
+                        Role
+                        <select
+                          value={d.role}
+                          onChange={(e) => patch({ role: e.target.value })}
+                        >
+                          {Object.keys(roles)
+                            .filter((k) => k !== "Trigger")
+                            .map((k) => (
+                              <option key={k}>{k}</option>
+                            ))}
+                        </select>
+                      </label>
+                      <label>
+                        Instructions
+                        <textarea
+                          value={d.instructions}
+                          onChange={(e) =>
+                            patch({ instructions: e.target.value })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Ollama model or Simulation
+                        <input
+                          list="models"
+                          value={d.model}
+                          onChange={(e) => patch({ model: e.target.value })}
+                        />
+                      </label>
+                      <datalist id="models">
+                        <option value={local} />
+                        <option value="Simulation" />
+                      </datalist>
+                      {Object.entries({
+                        shared: "Share memory within this run",
+                        clock: "Allow local clock access",
+                        approval: "Require approval before running",
+                      }).map(([k, v]) => (
+                        <label key={k}>
+                          <input
+                            type="checkbox"
+                            checked={d[k]}
+                            onChange={(e) => patch({ [k]: e.target.checked })}
+                          />
+                          {v}
+                        </label>
+                      ))}
+                      <button
+                        onClick={() => {
+                          edit({
+                            nodes: w.nodes.filter((n: any) => n !== node),
+                            edges: w.edges.filter(
+                              (e: any) => ![e.source, e.target].includes(panel),
+                            ),
+                          });
+                          show("");
+                        }}
+                      >
+                        <Trash2 />
+                        Delete agent
+                      </button>
+                    </>
+                  )}
+                </>
+              ) : (
+                <label>
+                  Workflow name
+                  <input
+                    value={w.name}
+                    onChange={(e) => edit({ name: e.target.value })}
+                  />
+                </label>
+              )}
+              {(!d || d.role === "Trigger") && (
+                <>
+                  <label>
+                    Workflow task
+                    <textarea
+                      value={w.task}
+                      onChange={(e) => edit({ task: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Set all agent models
+                    <select
+                      value=""
+                      onChange={(e) =>
+                        edit({
+                          nodes: w.nodes.map((n: any) => ({
+                            ...n,
+                            data: { ...n.data, model: e.target.value },
+                          })),
+                        })
+                      }
+                    >
+                      <option disabled value="">
+                        Choose model
+                      </option>
+                      <option>{local}</option>
+                      <option>Simulation</option>
+                    </select>
+                  </label>
+                  <button
+                    onClick={() =>
+                      load({
+                        ...seed,
+                        name: "Untitled workflow",
+                        task: "",
+                        nodes: seed.nodes.slice(0, 1),
+                        edges: [],
+                      })
+                    }
+                  >
+                    New blank workflow
+                  </button>
+                  <button onClick={() => load(seed)}>Load example</button>
+                </>
+              )}
+            </fieldset>
+          )}
+        </aside>
+      )}
+    </main>
+  );
+}
