@@ -34,6 +34,16 @@ npm.cmd run dev
 
 Open http://127.0.0.1:3000. Run Ollama with llama3.2:3b installed, or choose Workflow task → Set all agent models → Simulation and click **Apply to all agents**.
 
+## Code studio
+
+Open **Code studio** in a draft. Use **+** to create a file or **Import** to enter a GitHub URL or owner/repository. Choose a branch, tag or SHA, browse the snapshot, and select files. Review overlapping paths before importing. This copies text into your workflow, with no Git checkout, sync or push. Public repositories work without a token. Private repositories require read access through your GitHub connection or the integration owner's configured GitHub token. Avoid importing secrets. Workflow files may be sent to model providers.
+
+Select **Split** and choose an entry file. Try an index.html with local CSS and JavaScript or an App.tsx with a default React component. **Preview** shows just the result. Use the phone control for a narrow viewport. Return to **Code** to stop. Only preview trusted projects. The sandbox limits privileges and network requests but scripts can still consume browser resources.
+
+Give a developer agent write access and a target path, then run the workflow. Approve proposed changes. **Follow writes** tracks changed files on each run refresh. The preview updates from saved snapshots, not individual generated tokens. Run snapshots are read-only. Download the ZIP or choose **Edit a copy** after the run to continue in the draft.
+
+Monaco, React and esbuild-wasm assets are generated locally by npm run dev and npm run build. The browser bundles local modules with React support. It does not install npm packages, launch Next.js or run backend code. Keep projects to 32 text files, 16,384 characters per file and 128 KiB serialized total. Import lists up to 2,000 eligible files.
+
 ## Coding with Relay
 
 1. Start Docker Desktop and ensure the local image is available with `docker pull python:3.13-alpine`. Start the API, worker and web UI above.

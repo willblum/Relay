@@ -1,3 +1,4 @@
+import github_import
 import workspace, plugins
 import connections
 import automation, actions, runtime_db
@@ -21,6 +22,7 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(workspace.router)
+app.include_router(github_import.router)
 app.include_router(plugins.router)
 app.include_router(knowledge.router)
 app.include_router(connections.router)

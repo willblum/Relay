@@ -97,6 +97,13 @@ export function useConsoleSize(open: boolean, expand: (v: boolean) => void) {
         : "54px",
     },
     full: full && open,
+    maximize: () => {
+      maximize(true);
+      expand(true);
+    },
+    enlarge: () => {
+      if (height < 50) resize(55);
+    },
     restore: () => maximize(false),
   };
 }

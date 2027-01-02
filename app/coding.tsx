@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FileCode2, Download, RefreshCw, Check, Plus } from "lucide-react";
+import { RefreshCw, Check, Plus } from "lucide-react";
 import { signedFetch } from "./auth";
 import { Choice } from "./choice";
 import { isAgent } from "./automation";
@@ -168,112 +168,5 @@ export function PluginPanel({ w, uid, edit, live, initial }: any) {
         </p>
       </details>
     </fieldset>
-  );
-}
-export function Files({ uid, run, w, edit, live }: any) {
-  const files: Record<string, string> = run?.files || w.files || {};
-  const [selected, choose] = useState(""),
-    [name, setName] = useState(""),
-    [error, warn] = useState("");
-  const paths = Object.keys(files);
-  const path = paths.includes(selected) ? selected : paths[0];
-  async function download() {
-    try {
-      const res = await signedFetch(uid)(api + "/runs/" + run.id + "/files");
-      if (!res.ok) throw Error();
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "relay-workspace.zip";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    } catch {
-      warn("Could not download the workspace. Try again.");
-    }
-  }
-  return (
-    <div className="files">
-      <div className="fileBar">
-        <b>{run ? "Run files" : "Starter files"}</b>
-        {paths.length > 0 && (
-          <Choice value={path} onChange={choose}>
-            {paths.map((p) => (
-              <option key={p}>{p}</option>
-            ))}
-          </Choice>
-        )}
-        {run && paths.length > 0 && (
-          <>
-            <button onClick={download}>
-              <Download />
-              ZIP
-            </button>
-            {!live && w.memoryId === run.workflow.memoryId && (
-              <button onClick={() => edit({ files: { ...files } })}>
-                Use as starter files
-              </button>
-            )}
-          </>
-        )}
-        {!run && !live && (
-          <>
-            <input
-              placeholder="backend/app.py"
-              aria-label="New file path"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <button
-              onClick={() => {
-                if (
-                  !/^[a-z0-9_][a-z0-9_.-]*(\/[a-z0-9_][a-z0-9_.-]*)*$/i.test(
-                    name,
-                  ) ||
-                  name in files
-                )
-                  return warn("Enter a new relative file path.");
-                edit({ files: { ...files, [name]: "" } });
-                choose(name);
-                setName("");
-                warn("");
-              }}
-            >
-              <FileCode2 />
-              New file
-            </button>
-            {path && (
-              <button
-                onClick={() => {
-                  const next = { ...files };
-                  delete next[path];
-                  edit({ files: next });
-                }}
-              >
-                Remove
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {path ? (
-        <textarea
-          aria-label="File contents"
-          readOnly={!!run || live}
-          spellCheck={false}
-          value={files[path]}
-          maxLength={16384}
-          onChange={(e) =>
-            edit({ files: { ...files, [path]: e.target.value } })
-          }
-        />
-      ) : (
-        <p>
-          {run
-            ? "No files saved in this run."
-            : "Create starter files or assign workspace access in Plugins. Keep secrets out of saved projects."}
-        </p>
-      )}
-    </div>
   );
 }

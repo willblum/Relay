@@ -4,6 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "predev": "node editor-assets.cjs",
+    "prebuild": "node editor-assets.cjs",
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "next dev -H 127.0.0.1",
     "build": "next build"
@@ -13,6 +15,7 @@
   "license": "ISC",
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.2",
+    "@monaco-editor/react": "^4.7.0",
     "@radix-ui/react-popover": "^1.5.1",
     "@radix-ui/react-select": "^2.5.3",
     "@supabase/supabase-js": "2.121.0",
@@ -20,7 +23,10 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@xyflow/react": "^12.12.1",
+    "esbuild": "^0.28.2",
+    "esbuild-wasm": "^0.28.2",
     "lucide-react": "^1.97.0",
+    "monaco-editor": "^0.52.2",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

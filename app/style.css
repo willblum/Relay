@@ -1254,39 +1254,6 @@ aside button.entry {
   visibility: hidden;
 }
 
-.files {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 10px 0;
-  gap: 8px;
-}
-.fileBar {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.fileBar .choice,
-.fileBar input:not([type="checkbox"]) {
-  margin: 0;
-  max-width: 245px;
-  padding: 6px 10px;
-}
-.fileBar button,
-.models .access[aria-pressed="true"] {
-  background: #14372d;
-  color: var(--mint);
-}
-.files textarea {
-  flex: 1;
-  min-height: 100px;
-  font:
-    13px/1.6 Consolas,
-    monospace;
-  white-space: pre;
-  resize: none;
-}
 .models .access[aria-pressed="false"] {
   background: transparent;
   color: #b1c9c0;
@@ -1306,5 +1273,189 @@ nav {
   .dock .tabs button {
     font-size: 10px;
     padding: 0 2px;
+  }
+}
+
+.dock .projectLogs {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  container-type: inline-size;
+}
+.files,
+.viewer {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.files {
+  min-height: 180px;
+  background: #08130f;
+}
+.fileBar,
+.viewTop,
+.modes {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.fileBar,
+.viewTop {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: #0b1814;
+}
+.fileBar {
+  flex-wrap: wrap;
+}
+.fileBar b {
+  margin-right: 8px;
+}
+.fileBar .choice,
+.viewTop .choice,
+.fileBar input:not([type="checkbox"]) {
+  width: min(235px, 35vw);
+  padding: 6px 9px;
+  margin: 0;
+}
+.files button {
+  font-size: 12px;
+  color: #adc8bd;
+  padding: 7px;
+  gap: 6px;
+}
+.files button[aria-pressed="true"] {
+  background: #183c30;
+  color: var(--mint);
+}
+.files svg {
+  width: 15px;
+  height: 15px;
+}
+.modes {
+  background: #06100c;
+  padding: 2px;
+  border-radius: 9px;
+}
+.panes {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.sourcePane,
+.viewer {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.sourcePane {
+  position: relative;
+}
+.sourcePane > p,
+.viewer > p,
+.files p[role="alert"] {
+  padding: 0 15px;
+}
+.viewer {
+  border-left: 1px solid #345147;
+  background: #10231c;
+}
+.viewTop {
+  gap: 10px;
+  color: var(--mint);
+}
+.viewTop .choice {
+  margin-right: auto;
+  min-width: 0;
+  color: white;
+}
+.viewTop i {
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+.viewer iframe {
+  border: none;
+  width: 100%;
+  margin: auto;
+  flex: 1;
+  min-height: 0;
+  background: white;
+}
+.viewer pre {
+  padding: 10px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.files [role="alert"] {
+  color: #ffaca1;
+}
+.repo {
+  width: min(480px, 92vw);
+}
+.repo .repoList {
+  height: 30vh;
+  overflow: auto;
+  margin: 12px 0;
+}
+.repo .repoList label {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 7px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.repo .repoList label:hover {
+  background: #16372b;
+}
+.repoList small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.repo .row {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.files .repo .primary {
+  color: #09201a;
+}
+.logs .repo p {
+  display: block;
+  white-space: normal;
+}
+.sourcePane .monaco-editor textarea,
+.sourcePane .monaco-editor input {
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  border-radius: 0;
+}
+@container (max-width:650px) {
+  .panes {
+    flex-direction: column;
+  }
+  .viewer {
+    border-top: 1px solid var(--line);
+  }
+  .fileBar b {
+    display: none;
+  }
+  .fileBar {
+    padding: 4px;
+  }
+  .files {
+    min-height: 330px;
+  }
+  .viewTop {
+    gap: 4px;
+  }
+  .files button {
+    padding: 5px;
   }
 }

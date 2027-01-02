@@ -1,5 +1,10 @@
 "use client";
-import { PluginPanel, Files, reviews } from "./coding";
+import dynamic from "next/dynamic";
+const Files = dynamic(() => import("./project"), {
+  ssr: false,
+  loading: () => <p>Loading editor…</p>,
+});
+import { PluginPanel, reviews } from "./coding";
 import { Puzzle, FileCode2 } from "lucide-react";
 import { Output, useConsoleSize } from "./console";
 import { Automation, ActionSettings, actions, isAgent } from "./automation";
@@ -643,7 +648,7 @@ function Studio({ user }: { user: User }) {
       select(data.id);
       show("");
       expand(true);
-      switchTab("Activity");
+      if (tab !== "Files") switchTab("Activity");
       await refresh();
     } catch (e: any) {
       expand(true);
@@ -859,6 +864,7 @@ function Studio({ user }: { user: User }) {
         <nav>
           {[
             ["Canvas", Workflow],
+            ["Code studio", FileCode2],
             ["Agents", LayoutGrid],
             ["Documents", BookOpen],
             ["Tool library", Blocks],
@@ -873,6 +879,13 @@ function Studio({ user }: { user: User }) {
               className={(panel || "Canvas") === label ? "on" : ""}
               aria-pressed={(panel || "Canvas") === label}
               onClick={() => {
+                if (label === "Code studio") {
+                  show("");
+                  switchTab("Files");
+                  dock.maximize();
+                  return;
+                }
+                if (label === "Canvas" && dock.full) dock.restore();
                 if (label === "Plugins") setPluginAgent("");
                 show(label === "Canvas" || label === panel ? "" : label);
               }}
@@ -970,6 +983,7 @@ function Studio({ user }: { user: User }) {
                     className={s === tab ? "tab" : ""}
                     key={s}
                     onClick={() => {
+                      if (s === "Files" && !dock.full) dock.enlarge();
                       switchTab(s);
                       expand(true);
                     }}
@@ -1007,8 +1021,13 @@ function Studio({ user }: { user: User }) {
               </button>
             </div>
             {open && (
-              <div className="logs" key={tab + (active?.id || "")}>
-                {active?.source && (
+              <div
+                className={tab === "Files" ? "logs projectLogs" : "logs"}
+                key={
+                  tab === "Files" ? tab + w.memoryId : tab + (active?.id || "")
+                }
+              >
+                {tab !== "Files" && active?.source && (
                   <p>
                     <b>{active.workflow.name}</b> Triggered by {active.source} ·{" "}
                     {active.status}
@@ -1022,7 +1041,12 @@ function Studio({ user }: { user: User }) {
                   </p>
                 )}
                 {tab === "Files" ? (
-                  <Files uid={user.id} run={active} {...{ w, edit, live }} />
+                  <Files
+                    key={active?.workflow?.memoryId || w.memoryId}
+                    uid={user.id}
+                    run={active}
+                    {...{ w, edit, live }}
+                  />
                 ) : tab === "Usage" ? (
                   Object.keys(active?.usage || {}).length ? (
                     Object.entries(active.usage).map(([model, v]: any) => (

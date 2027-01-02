@@ -24,9 +24,27 @@ const assert = require("node:assert/strict");
   let result;
   await page.route("http://127.0.0.1:8014/**", (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/github/import") {
+      const files = {
+        "index.html":
+          '<div id="root"></div><script type="module" src="./src/main.tsx"></script>',
+        "src/main.tsx":
+          'import {createRoot} from "react-dom/client"; import "./app.css"; createRoot(document.getElementById("root")!).render(<h1>Project ready</h1>)',
+        "src/app.css": "h1{color: rgb(1,2,3)}",
+      };
+      return route.fulfill({
+        json: route.request().postDataJSON().paths
+          ? { files }
+          : {
+              ref: "abcd1234",
+              items: Object.keys(files).map((path) => ({ path, size: 100 })),
+            },
+      });
+    }
     if (path === "/runs" && route.request().method() === "POST") {
       result = {
         workflow: route.request().postDataJSON(),
+        files: { "index.html": "<h1>Agent update</h1>" },
         status: "Completed",
         waiting: [],
         outputs: {},
@@ -145,9 +163,39 @@ const assert = require("node:assert/strict");
     );
     await title("Close panel");
     await click("Files");
+    await title("New file");
     await page.getByLabel("New file path").fill("backend/demo.py");
-    await click("New file");
-    await page.getByLabel("File contents").fill("print(1)");
+    await click("Create file");
+    await page.locator(".monaco-editor").first().waitFor({ timeout: 25000 });
+    await page.locator(".monaco-editor .view-lines").first().click();
+    await page.keyboard.insertText("print(1)");
+    await page
+      .locator(".view-line")
+      .filter({ hasText: "print" })
+      .first()
+      .waitFor();
+    await title("Import from GitHub");
+    await page
+      .getByPlaceholder("owner/repository or GitHub URL")
+      .fill("example/test");
+    await click("Browse files");
+    await page.locator(".repoList input").first().waitFor();
+    for (const box of await page.locator(".repoList input").all())
+      await box.check();
+    await click("Import selected");
+    await title("Code studio");
+    await title("Split");
+    const frame = page.frameLocator('iframe[title="Live preview"]');
+    await frame.getByText("Project ready").waitFor({ timeout: 35000 });
+    assert.equal(
+      await frame.locator("h1").evaluate((el) => getComputedStyle(el).color),
+      "rgb(1, 2, 3)",
+    );
+    await click("Run workflow");
+    await frame.getByText("Agent update").waitFor();
+    assert.equal(result.workflow.files["backend/demo.py"], "print(1)");
+    await title("Restore console");
+    await click("Activity");
     await title("Workflow");
     await click("Load routing example");
     await wait("Contains urgent?");
