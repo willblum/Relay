@@ -1,3 +1,5 @@
+import actions
+
 """Explicit, bounded feedback cycles inside a forward-only workflow."""
 
 import ast
@@ -26,7 +28,7 @@ def validate(nodes, edges):
                 continue
             if (
                 owner not in nodes
-                or nodes[owner]["role"] in ("Trigger", "Tests")
+                or nodes[owner]["role"] in actions.ROLES | {"Trigger", "Tests"}
                 or owner in owners
             ):
                 raise ValueError(

@@ -1,3 +1,4 @@
+import { isAgent } from "./automation";
 import { Choice } from "./choice";
 const sides = ["frontend", "backend"];
 export const checks = {
@@ -10,7 +11,7 @@ assert json.loads(backend)["saved"] is True, "Set saved to true"`,
 export function TestSettings({ w, node, patch }: any) {
   const inputs = w.nodes.filter(
     (n: any) =>
-      !["Trigger", "Tests"].includes(n.data.role) &&
+      isAgent(n.data.role) &&
       w.edges.some((e: any) => e.target === node.id && e.source === n.id),
   );
   const d = node.data;

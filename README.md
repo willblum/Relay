@@ -18,10 +18,14 @@ Enable email and password signup with email confirmation. Add http://127.0.0.1:3
 
 Before starting the servers, run `.\.venv\Scripts\python.exe migrate.py` once with the database owner connection. The migration creates relay_accounts with account-scoped primary keys, foreign keys and row-level security. It archives any old relay_private schema under relay_legacy. Only for upgrades, set RELAY_LEGACY_OWNER_EMAIL in the backend .env to the intended verified email before their first login. The first authenticated request from that verified address copies the archived data once. Other users get separate workspaces. Browser-only data from older versions is never automatically assigned to new accounts.
 
-Start the API and web server in separate terminals.
+Start the API, worker and web server in three separate terminals from this folder.
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn api:app --host 127.0.0.1 --port 8014
+```
+
+```powershell
+.\.venv\Scripts\python.exe worker.py
 ```
 
 ```powershell
@@ -29,6 +33,45 @@ npm.cmd run dev
 ```
 
 Open http://127.0.0.1:3000. Run Ollama with llama3.2:3b installed, or choose Workflow task → Set all agent models → Simulation and click **Apply to all agents**.
+
+## Automations
+
+Open **Workflow task → Load routing example**, then **Run workflow**. Inspect the branches in Activity. Select **Review approval** and approve or stop. Remove the word urgent from the task to try the other path.
+
+Find these in **Agents → Workflow nodes**. Connect nodes with the canvas handles. Click an edge to change its condition.
+
+| Node | Operation |
+| --- | --- |
+| If / Else | Case-insensitive text match. Use Equals true and Equals false on the two outgoing edges. |
+| Switch | First matching case, one per line. Use Equals on outgoing edges and default for no match. |
+| Transform and Loop | Substitute {{input}} into text once or map it over a JSON array of up to 25 items. |
+| Merge and Delay | Collect matching parent outputs as a JSON array or wait 1–3600 seconds. |
+| Human approval | Review the actual input before allowing it through. |
+| Python | Review a script, run in Docker with inputs as a string list, collect stdout. Use the Docker image in the sandbox setup below. |
+| HTTP request | Review a fixed HTTPS GET on a trusted exact hostname in RELAY_HTTP_HOSTS (comma-separated in .env). No redirects, arbitrary headers or embedded credentials. Responses capped at 32 KiB. Keep secrets out of URLs. |
+| Database | Read or replace an encrypted local key/value record scoped to this user and workflow. Writes require review. |
+| Subworkflow | Review and run the latest saved child workflow, passing parent text and returning final outputs. One level deep. |
+
+**Workflow task → Automatic runs** publishes a snapshot. Choose one trigger per workflow. Replace it to include edits. No trigger starts until you publish. Automatic runs can spend model credits. The app checks the registered account before execution. Review gates still wait for you.
+
+- Interval or daily UTC. Missed intervals coalesce into one pending run.
+- Document upload passes metadata only. The existing assignment controls still govern retrieval.
+- Webhook accepts POST JSON up to 16 KiB at http://127.0.0.1:8014/hooks with Authorization: Bearer TOKEN. Save the token at publish time. Replacing the trigger invalidates it. Only the hash is stored. A busy account returns HTTP 409. Never expose the whole API to the public internet.
+- Gmail inbox and public GitHub issue triggers require OAuth. Publishing authorizes a check every minute and a batch of new IDs per run. The polling window covers up to 100 results per check. High volume or delayed indexing can cause missed events. The tools still require approval to fetch content for an agent.
+
+The worker runs independently of the browser. Keep the machine awake. The API and worker must share a Windows account and project configuration. The dispatcher uses a local SQLite queue under %LOCALAPPDATA%/Relay, encrypted job payloads, OAuth tokens and records, and a key in the same private directory. Restrict access to this directory and back it up together with its key. Metadata such as account IDs and due times is readable locally. This is a single-host setup. Queued jobs survive restarts. A worker restart marks in-flight jobs Interrupted for manual replay to avoid duplicating side effects. Finished jobs sync to Supabase history. Use one worker process per installation. Port 8015 is reserved as a local single-worker lock.
+
+## Connect OAuth tools
+
+Keep OAuth secrets in the server .env. Register the redirect shown in Tool library, normally http://127.0.0.1:3000/oauth, and use that same 127.0.0.1 address for the studio. Restart the API and worker after changes. Choose **Connect with OAuth** on the relevant card, consent, then grant individual agents access.
+
+| Provider | Backend settings | Permissions |
+| --- | --- | --- |
+| [Google](https://console.cloud.google.com/apis/credentials) | RELAY_GOOGLE_CLIENT_ID and RELAY_GOOGLE_CLIENT_SECRET | Web application with Gmail API enabled and gmail.readonly. Add your test account on the consent screen. |
+| [GitHub](https://github.com/settings/developers) | RELAY_GITHUB_CLIENT_ID and RELAY_GITHUB_CLIENT_SECRET | OAuth App for public issues. No private repository scope requested. |
+| [Slack](https://api.slack.com/apps) | RELAY_SLACK_CLIENT_ID and RELAY_SLACK_CLIENT_SECRET | Bot scopes channels:history and groups:history. Invite the bot to the relevant channels. |
+
+For Slack's HTTPS callback, set RELAY_SLACK_REDIRECT to an HTTPS URL serving only /oauth/return through a trusted reverse proxy. Register the identical URL with Slack. That route forwards the authorization response to the local studio. Keep callback query strings out of logs. Do not share client secrets in chat. Disconnect removes the locally stored token. Revoke the grant separately at the provider if needed. An existing manually configured token can still be used as a fallback.
 
 ## Choose AI providers
 
@@ -104,7 +147,7 @@ Sign up, confirm the email and sign in. Use the initials button to sign out. His
 
 FastAPI validates bearer tokens with Supabase Auth and sets a transaction-local role and verified user identifier for PostgreSQL row-level security. PostgreSQL stores drafts, run history, memory and document passages in relay_accounts. The optional private memory setting keeps the latest three outputs per workflow and agent. Document embeddings are generated locally. Set RELAY_INTEGRATION_OWNER_ID only if a trusted user should access the server's configured private integration tokens.
 
-Keep the app on loopback for trusted users. Docker, Ollama and API resources run on this machine. The scheduler allows one active run per account in a single API process. Sign-out does not cancel active workflows. There is no durable worker queue, rate limiting or public production deployment.
+Keep the app on loopback for trusted users. Docker, Ollama and API resources run on this machine. The local worker handles four accounts concurrently with one queued or running workflow per account. Sign-out leaves published triggers and active jobs in place. Disable triggers explicitly. Relay is a local development app without public deployment hardening or rate limits.
 
 ## Checks
 

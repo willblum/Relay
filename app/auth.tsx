@@ -7,7 +7,16 @@ import { ArrowRight, LogOut, Eye, EyeOff } from "lucide-react";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-const client = url && key ? createClient(url, key) : null;
+const client =
+  url && key
+    ? createClient(url, key, {
+        auth: {
+          detectSessionInUrl:
+            typeof window === "undefined" ||
+            window.location.pathname !== "/oauth",
+        },
+      })
+    : null;
 export function signedFetch(uid: string) {
   return async (input: string, init: RequestInit = {}) => {
     const session = (await client?.auth.getSession())?.data.session;

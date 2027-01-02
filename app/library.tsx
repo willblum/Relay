@@ -1,3 +1,4 @@
+import { Connect, isAgent } from "./automation";
 import { useEffect, useRef, useState } from "react";
 import {
   Mail,
@@ -82,9 +83,7 @@ export function Library({ mode, w, live, edit, uid }: any) {
     [status, setStatus] = useState<Record<string, boolean>>({}),
     [busy, setBusy] = useState("Loading…"),
     [error, warn] = useState("");
-  const agents = w.nodes.filter(
-    (n: any) => !["Trigger", "Tests"].includes(n.data.role),
-  );
+  const agents = w.nodes.filter((n: any) => isAgent(n.data.role));
   useEffect(() => {
     request(docs ? path : "/integrations")
       .then((data) => (docs ? setFiles(data) : setStatus(data)))
@@ -138,6 +137,7 @@ export function Library({ mode, w, live, edit, uid }: any) {
         reader.readAsDataURL(file);
       });
       const doc = await request(path, { name: file.name, content });
+      if (doc.warning) warn("Uploaded, but trigger skipped. " + doc.warning);
       setFiles((prev) => [doc, ...prev]);
     } catch (e: any) {
       warn(e.message);
@@ -314,6 +314,17 @@ export function Library({ mode, w, live, edit, uid }: any) {
                   {hint} Set <code>{env}</code> in the server’s .env file,
                   restart the API and reopen this panel.
                 </details>
+              )}
+              {env && (
+                <Connect
+                  service={key}
+                  uid={uid}
+                  reload={() =>
+                    request("/integrations")
+                      .then(setStatus)
+                      .catch((e) => warn(e.message))
+                  }
+                />
               )}
               {access(key, missing)}
             </section>

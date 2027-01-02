@@ -1,15 +1,29 @@
+import connections
+import automation, actions, runtime_db
 import storage, identity, providers, os
 import asyncio, json, time, uuid
 import knowledge, integrations, feedback
 import memory, engine, graphlib
 from fastapi import Request
+from contextlib import asynccontextmanager
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(app):
+    runtime_db.init()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 app.include_router(knowledge.router)
+app.include_router(connections.router)
+app.include_router(automation.router)
+
+
 app.get("/providers")(providers.status)
 app.get("/integrations")(integrations.status)
 app.add_middleware(
@@ -38,7 +52,9 @@ async def check_origin(request: Request, call_next):
         and request.headers.get("content-type", "").split(";")[0] != "application/json"
     ):
         return JSONResponse({"detail": "Invalid origin or content type"}, 403)
-    if request.method == "OPTIONS":
+    if request.method == "OPTIONS" or (
+        request.method == "POST" and request.url.path == "/hooks"
+    ):
         return await call_next(request)
     try:
         uid, email = await identity.verify(request.headers.get("authorization"))
@@ -79,7 +95,7 @@ owners = {}
 
 
 def save(r):
-    storage.save_run(r)
+    automation.snapshot(r)
 
 
 def log(r, n, msg, kind="info"):
@@ -97,14 +113,14 @@ def log(r, n, msg, kind="info"):
 
 @app.get("/runs")
 async def history():
-    rows = await asyncio.to_thread(storage.history)
-    for r in rows:
-        if r["id"] not in active and r["status"] in ("Running", "Paused", "Approval"):
-            r["status"] = "Interrupted"
-    return rows
+    return automation.history(await asyncio.to_thread(storage.history))
 
 
 @app.post("/runs/{key}/{action}")
+def send_command(key: str, action: str, decision: dict | None = None):
+    return automation.command(key, action, decision)
+
+
 async def control(key: str, action: str, decision: dict | None = None):
     r = active.get(key)
     if not r or owners.get(key) != identity.owner.get():
@@ -136,7 +152,14 @@ async def checkpoint(r):
         raise asyncio.CancelledError
 
 
-async def execute(r):
+async def execute(r, parent=None, forward=None):
+    async def gate():
+        await checkpoint(parent if parent is not None else r)
+
+    def persist():
+        if parent is None:
+            save(r)
+
     w = r["workflow"]
     nodes = {n["id"]: n for n in w["nodes"]}
     todo = dict(nodes)
@@ -148,7 +171,7 @@ async def execute(r):
         for i, n in todo.items()
         if n["data"].get("remember") is True
         and n["data"].get("model") != "Simulation"
-        and n["data"]["role"] != "Trigger"
+        and n["data"]["role"] not in actions.ROLES | {"Trigger"}
     }
 
     async def step(i):
@@ -165,28 +188,34 @@ async def execute(r):
             )
         if incoming[i] and not parents:
             r["skipped"].append(i)
-            log(r, n, "Skipped — no matching route")
+            if not parent:
+                log(r, n, "Skipped — no matching route")
             return
 
-        def notice(msg):
-            log(r, n, msg)
+        def notice(msg, kind="info"):
+            if parent is None:
+                log(r, n, msg, kind)
+            else:
+                r["events"].append(dict(msg=msg, kind=kind))
 
         async def review(name, args):
+            if forward:
+                return await forward(name, args)
             r["pending"][i] = dict(ticket=uuid.uuid4().hex, name=name, args=args)
             r["waiting"].append(i)
             r["status"] = "Approval"
             notice("Review " + name + " before execution")
-            await checkpoint(r)
+            await gate()
 
         if d.get("approval"):
             await review("agent", {})
-        await checkpoint(r)
+        await gate()
         r["working"].append(i)
         attempt = r["attempts"][i] = r["attempts"].get(i, 0) + 1
         notice(f"Started attempt {attempt}")
         if d["role"] == "Tests":
-            results = await feedback.check(d, out, review, lambda: checkpoint(r))
-            await checkpoint(r)
+            results = await feedback.check(d, out, review, gate)
+            await gate()
             r["working"].remove(i)
             r["rounds"].setdefault(i, []).append(results)
             failures = {}
@@ -209,7 +238,7 @@ async def execute(r):
             out[i] = "All tests passed.\n" + "\n".join(
                 side + ": " + out[d[side]] for side in results
             )
-            log(r, n, out[i], "output")
+            notice(out[i], "output")
             return
 
         context = "\n".join(
@@ -231,7 +260,53 @@ async def execute(r):
         if i in persistent and notes.get(i):
             prompt += "\nPrivate prior outputs:\n" + "\n".join(notes[i])
             notice(f"Recalled {len(notes[i])} prior outputs")
-        if d["role"] == "Trigger":
+        if d["role"] in actions.ROLES:
+
+            async def child(key, text):
+                if parent is not None:
+                    raise ValueError("Nested subworkflows are disabled")
+                draft = next(
+                    (
+                        x
+                        for x in await asyncio.to_thread(storage.drafts)
+                        if x["memoryId"] == key
+                    ),
+                    None,
+                )
+                if (
+                    not draft
+                    or key == w.get("memoryId")
+                    or any(x["data"]["role"] == "Subworkflow" for x in draft["nodes"])
+                ):
+                    raise ValueError(
+                        "Choose another saved workflow without nested calls"
+                    )
+                draft["task"] += "\nParent input:\n" + text
+                sub = prepare(draft)
+                await review("subworkflow", {"workflow": draft})
+                try:
+                    await execute(sub, r, review)
+                finally:
+                    r["tokens"] += sub["tokens"]
+                    for model, counts in sub.get("usage", {}).items():
+                        usage = r.setdefault("usage", {}).setdefault(
+                            model, dict(input=0, output=0)
+                        )
+                        for k, v in counts.items():
+                            usage[k] += v
+                if sub["status"] != "Completed":
+                    raise ValueError("Subworkflow needs review")
+                sources = {e["source"] for e in draft["edges"]}
+                return "\n".join(
+                    v for k, v in sub["outputs"].items() if k not in sources
+                )
+
+            result = await actions.run(
+                d, w, [out[k] for k in nodes if k in parents], review, gate, child
+            )
+            if len(result) > 65536:
+                raise ValueError("Node output exceeds 64 KiB")
+        elif d["role"] == "Trigger":
             result = w["task"]
         elif d["model"] == "Simulation":
             await asyncio.sleep(1)
@@ -253,7 +328,7 @@ async def execute(r):
                     d["documents"],
                     w["task"] + " " + d["instructions"] + " " + context[-500:],
                 )
-                await checkpoint(r)
+                await gate()
                 notice(
                     "Document sources: "
                     + ("; ".join(h["source"] for h in hits) or "No relevant passages")
@@ -262,13 +337,11 @@ async def execute(r):
                     hits, ensure_ascii=False
                 )
             notice(f"Model: {providers.provider(d)} / {d['model']}")
-            result = await engine.generate(
-                d, prompt, r, notice, lambda: checkpoint(r), review
-            )
-        await checkpoint(r)
+            result = await engine.generate(d, prompt, r, notice, gate, review)
+        await gate()
         r["working"].remove(i)
         out[i] = result
-        log(r, n, result, "output")
+        notice(result, "output")
 
     try:
         notes = (
@@ -296,8 +369,8 @@ async def execute(r):
                 for owner, reason in failures.items():
                     corrections[owner] = (out.pop(owner), reason)
                     todo[owner] = nodes[owner]
-            save(r)
-        await checkpoint(r)
+            persist()
+        await gate()
         if persistent:
             entries = {
                 i: notes.get(i, []) + [out[i][:1500]] for i in persistent if i in out
@@ -309,11 +382,13 @@ async def execute(r):
     except Exception as exc:
         if r["status"] != "Stopped":
             r["status"] = "Failed"
+            if parent is not None:
+                raise
             log(r, w["nodes"][0], str(exc) or type(exc).__name__, "error")
     finally:
         r.update(working=[], waiting=[], end=int(time.time() * 1000))
         try:
-            save(r)
+            persist()
         finally:
             owners.pop(r["id"], None)
             active.pop(r["id"], None)
@@ -321,14 +396,24 @@ async def execute(r):
 
 
 @app.post("/runs")
-async def start(w: dict):
-    if identity.owner.get() in owners.values():
-        raise HTTPException(409, "Another run is active")
-    if not w.get("nodes") or not w.get("task", "").strip():
+def queue_run(w: dict):
+    return automation.enqueue(w)
+
+
+def prepare(w: dict, check_keys=True):
+    if (
+        not isinstance(w.get("task"), str)
+        or not isinstance(w.get("nodes"), list)
+        or not w["nodes"]
+        or not w["task"].strip()
+    ):
         raise HTTPException(400, "Add a task and nodes")
     try:
         nodes = {n["id"]: n["data"] for n in w["nodes"]}
-        if len(nodes) != len(w["nodes"]):
+        if len(nodes) != len(w["nodes"]) or any(
+            not isinstance(d["name"], str) or not isinstance(d["role"], str)
+            for d in nodes.values()
+        ):
             raise ValueError()
         graph = {i: set() for i in nodes}
         for e in w["edges"]:
@@ -360,7 +445,10 @@ async def start(w: dict):
     try:
         feedback.validate(nodes, w["edges"])
         for d in nodes.values():
-            providers.validate(d)
+            if d["role"] in actions.ROLES:
+                actions.validate(d, w)
+            elif check_keys:
+                providers.validate(d)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     r = dict(
@@ -379,6 +467,13 @@ async def start(w: dict):
         approved=[],
         tokens=0,
     )
+    return r
+
+
+async def start(w: dict):
+    if identity.owner.get() in owners.values():
+        raise HTTPException(409, "Another run is active")
+    r = prepare(w)
     save(r)
     owners[r["id"]] = identity.owner.get()
     active[r["id"]] = r

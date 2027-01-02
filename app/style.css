@@ -1065,3 +1065,29 @@ aside {
 aside label .choice {
   font-weight: 500;
 }
+
+.automation p,
+.library small {
+  overflow-wrap: anywhere;
+}
+.automation p[role="status"] {
+  color: var(--mint);
+  background: #11332a;
+  padding: 10px;
+  border-radius: 8px;
+}
+.automation input[readonly] {
+  font-family: monospace;
+}
+aside button.entry {
+  text-align: left;
+}
+
+.jump {
+  color: var(--mint);
+  font-size: 13px;
+  text-decoration: none;
+}
+#workflow-nodes {
+  scroll-margin-top: 70px;
+}

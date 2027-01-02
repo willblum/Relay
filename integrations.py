@@ -1,3 +1,4 @@
+import connections
 import os
 import identity
 import re
@@ -36,7 +37,10 @@ def credential(env):
 
 
 def status():
-    return {key: bool(credential(env)) for key, (env, *_) in CONFIG.items()}
+    linked = connections.connected() if identity.owner.get() else set()
+    return {
+        key: key in linked or bool(credential(env)) for key, (env, *_) in CONFIG.items()
+    }
 
 
 def validate(name, value):
@@ -53,7 +57,7 @@ async def read(name, args):
     env, arg, _, _ = CONFIG[name]
     value = args[arg]
     validate(name, value)
-    token = credential(env)
+    token = await connections.access(name) or credential(env)
     if not token and name != "github_issues":
         raise ValueError(f"Set {env} in .env and restart Relay")
     headers = {"Authorization": "Bearer " + token} if token else {}

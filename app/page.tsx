@@ -1,4 +1,5 @@
 "use client";
+import { Automation, ActionSettings, actions, isAgent } from "./automation";
 import { Choice } from "./choice";
 import { Problem } from "./problem";
 import { useState, useEffect, useRef } from "react";
@@ -84,7 +85,7 @@ const roles: any = {
   Trigger: ["#42ffbb", "#154433", ""],
 };
 function Avatar({ role }: { role: string }) {
-  const [color, background, pixels] = roles[role];
+  const [color, background, pixels] = roles[role] || roles.Tests;
   return (
     <span className="avatar" style={{ background, color }}>
       {role === "Trigger" ? (
@@ -133,7 +134,9 @@ function Card({ data: d, selected }: any) {
               ? "Test gate"
               : trigger
                 ? "Trigger"
-                : d.role + " agent"}
+                : actions[d.role]
+                  ? "Workflow node"
+                  : d.role + " agent"}
           </small>
         </div>
         <Ellipsis className="dots" size={17} />
@@ -142,12 +145,14 @@ function Card({ data: d, selected }: any) {
         {trigger ? <MousePointer2 size={15} /> : <Box size={15} />}
         <span className="grow" title={modelLabel(d)}>
           {trigger
-            ? "Manual run"
+            ? "Workflow start"
             : d.state === "blocked"
               ? "Needs review"
               : d.role === "Tests"
                 ? "Docker · " + (d.maxFixes ?? 2) + " fixes"
-                : modelLabel(d)}
+                : actions[d.role]
+                  ? d.role
+                  : modelLabel(d)}
         </span>
         {d.approval && <ShieldCheck size={15} />}
         {d.attempt > 1 && <b>×{d.attempt}</b>}
@@ -179,7 +184,70 @@ function make(
       approval: false,
       clock: false,
       ...(role === "Tests" ? checks : {}),
+      ...(actions[role]
+        ? {
+            seconds: 5,
+            operation: "read",
+            value:
+              role === "Python"
+                ? "print(inputs[0])"
+                : ["Loop", "Transform"].includes(role)
+                  ? "{{input}}"
+                  : "",
+          }
+        : {}),
     },
+  };
+}
+function routingExample() {
+  const step = (
+    id: string,
+    x: number,
+    y: number,
+    name: string,
+    role: string,
+    value = "",
+  ) => {
+    const n = make(id, x, y, name, role, "");
+    return { ...n, data: { ...n.data, value } };
+  };
+  return {
+    name: "Support triage",
+    task: "Urgent request from a customer",
+    nodes: [
+      step("start", 0, 110, "New request", "Trigger"),
+      step("check", 310, 110, "Contains urgent?", "If / Else", "urgent"),
+      step(
+        "high",
+        620,
+        0,
+        "Priority queue",
+        "Transform",
+        "Escalate to support",
+      ),
+      step(
+        "normal",
+        620,
+        220,
+        "Standard queue",
+        "Transform",
+        "Add to regular inbox",
+      ),
+      step("review", 930, 110, "Review routing", "Human approval"),
+    ],
+    edges: [
+      { id: "start-check", source: "start", target: "check" },
+      ...["high", "normal"].flatMap((id, i) => [
+        {
+          id: "route-" + id,
+          source: "check",
+          target: id,
+          label: i ? "false" : "true",
+          data: { op: "equals", term: i ? "false" : "true" },
+        },
+        { id: id + "-review", source: id, target: "review" },
+      ]),
+    ],
   };
 }
 function example() {
@@ -337,7 +405,9 @@ function Studio({ user }: { user: User }) {
     area = useRef<HTMLDivElement>(null);
   const r =
       view === "draft" ? undefined : runs.find((a) => a.id === view) || runs[0],
-    live = ["Running", "Approval", "Paused"].includes(runs[0]?.status),
+    live = ["Queued", "Running", "Approval", "Paused"].includes(
+      runs[0]?.status,
+    ),
     active = live ? runs[0] : r;
   const node = w.nodes.find((a: any) => a.id === panel),
     d = node?.data;
@@ -382,6 +452,11 @@ function Studio({ user }: { user: User }) {
       const data = await response.json();
       if (version !== requestVersion.current) return;
       history(data);
+      if (
+        data[0]?.source &&
+        ["Queued", "Running", "Approval", "Paused"].includes(data[0].status)
+      )
+        select(data[0].id);
       connect(true);
     } catch {
       if (version === requestVersion.current) connect(false);
@@ -483,7 +558,8 @@ function Studio({ user }: { user: User }) {
             id,
             p.x,
             p.y,
-            template?.name ?? "New " + role.toLowerCase(),
+            template?.name ??
+              (actions[role] ? role : "New " + role.toLowerCase()),
             role,
             role === "Tests"
               ? ""
@@ -547,19 +623,21 @@ function Studio({ user }: { user: User }) {
     pending = active?.pending?.[waiting],
     tool = pending && pending.name !== "agent",
     status = active?.status || "Idle";
+  const canvasRun =
+    active?.workflow.memoryId === w.memoryId ? active : undefined;
   const nodes = w.nodes.map((n: any) => ({
     ...n,
     data: {
       ...n.data,
-      attempt: active?.attempts?.[n.id],
+      attempt: canvasRun?.attempts?.[n.id],
       state:
         status === "Needs review" &&
-        active?.rounds?.[n.id] &&
-        !active.outputs[n.id]
+        canvasRun?.rounds?.[n.id] &&
+        !canvasRun.outputs[n.id]
           ? "blocked"
-          : active?.outputs[n.id]
+          : canvasRun?.outputs[n.id]
             ? "done"
-            : active?.working.includes(n.id)
+            : canvasRun?.working.includes(n.id)
               ? "busy"
               : "",
     },
@@ -590,15 +668,23 @@ function Studio({ user }: { user: User }) {
             }
           </h3>
           <p>
-            {pending.name === "tests"
-              ? "Run these Python checks in isolated Docker containers against the displayed outputs. Only approve trusted checks."
-              : pending.name === "web_search"
-                ? "This query will be sent to Bing. Check for private information."
-                : pending.name !== "python"
-                  ? "Read from " +
-                    toolNames[pending.name] +
-                    ". The arguments below go to this service. Results enter the model context and may appear in saved outputs."
-                  : "Run this Python code in a temporary Docker container with networking disabled."}
+            {pending.name === "approval"
+              ? "Review this input before releasing it to the next step."
+              : pending.name === "https_get"
+                ? "Send a GET request to this address?"
+                : pending.name === "record"
+                  ? "Replace this workflow record?"
+                  : pending.name === "subworkflow"
+                    ? "Run this saved workflow with the following configuration?"
+                    : pending.name === "tests"
+                      ? "Run these Python checks in isolated Docker containers against the displayed outputs. Only approve trusted checks."
+                      : pending.name === "web_search"
+                        ? "This query will be sent to Bing. Check for private information."
+                        : pending.name !== "python"
+                          ? "Read from " +
+                            toolNames[pending.name] +
+                            ". The arguments below go to this service. Results enter the model context and may appear in saved outputs."
+                          : "Run this Python code in a temporary Docker container with networking disabled."}
           </p>
           {pending.name === "tests" ? (
             Object.entries(pending.args.suites).map(([side, code]: any) => (
@@ -624,7 +710,7 @@ function Studio({ user }: { user: User }) {
                 run("approve");
               }}
             >
-              {pending.name === "tests" ? "Run tests" : "Approve tool"}
+              {pending.name === "tests" ? "Run tests" : "Approve"}
             </button>
           </div>
         </dialog>
@@ -670,7 +756,7 @@ function Studio({ user }: { user: User }) {
             </button>
             <button
               className="primary"
-              disabled={sending}
+              disabled={sending || status === "Queued"}
               onClick={() =>
                 tool
                   ? review.current?.showModal()
@@ -683,17 +769,19 @@ function Studio({ user }: { user: User }) {
                     )
               }
             >
-              {sending
-                ? "Updating..."
-                : tool
-                  ? "Review " + pending.name
-                  : waiting
-                    ? "Approve " +
-                      active.workflow.nodes.find((n: any) => n.id === waiting)
-                        ?.data.name
-                    : status === "Paused"
-                      ? "Resume"
-                      : "Pause"}
+              {status === "Queued"
+                ? "Queued"
+                : sending
+                  ? "Updating..."
+                  : tool
+                    ? "Review " + pending.name
+                    : waiting
+                      ? "Approve " +
+                        active.workflow.nodes.find((n: any) => n.id === waiting)
+                          ?.data.name
+                      : status === "Paused"
+                        ? "Resume"
+                        : "Pause"}
             </button>
           </>
         ) : (
@@ -849,7 +937,7 @@ function Studio({ user }: { user: User }) {
               <span title="Cloud charges are tracked by the provider">
                 {(active?.workflow ?? w).nodes.some(
                   (n: any) =>
-                    !["Tests", "Trigger"].includes(n.data.role) &&
+                    isAgent(n.data.role) &&
                     !["ollama", "simulation"].includes(providerOf(n.data)),
                 )
                   ? "Cloud billing"
@@ -861,6 +949,12 @@ function Studio({ user }: { user: User }) {
             </div>
             {open && (
               <div className="logs">
+                {active?.source && (
+                  <p>
+                    <b>{active.workflow.name}</b> Triggered by {active.source} ·{" "}
+                    {active.status}
+                  </p>
+                )}
                 {error && <p onClick={() => warn("")}>{error} ×</p>}
                 {tab === "Usage" ? (
                   Object.keys(active?.usage || {}).length ? (
@@ -975,7 +1069,8 @@ function Studio({ user }: { user: User }) {
                 ? runs.map((a) => (
                     <div className="entry" key={a.id}>
                       <strong>
-                        {a.workflow.name} · {a.status}
+                        {a.workflow.name} · {a.status}{" "}
+                        {a.source && " · " + a.source}
                       </strong>
                       <small>
                         {new Date(a.start).toLocaleString()} · {a.tokens} tokens
@@ -1055,6 +1150,9 @@ function Studio({ user }: { user: User }) {
                 </>
               ) : panel === "Agents" ? (
                 <>
+                  <a className="jump" href="#workflow-nodes">
+                    Browse workflow nodes ↓
+                  </a>
                   <h4>New agent</h4>
                   {Object.keys(roles)
                     .filter((k) => k !== "Trigger")
@@ -1065,6 +1163,14 @@ function Studio({ user }: { user: User }) {
                         <Plus />
                       </button>
                     ))}
+                  <h4 id="workflow-nodes">Workflow nodes</h4>
+                  {Object.keys(actions).map((k) => (
+                    <button key={k} className="entry" onClick={() => add(k)}>
+                      <Box />
+                      <span className="grow">{k}</span>
+                      <Plus />
+                    </button>
+                  ))}
                   <h4>My agents</h4>
                   <small>
                     Copy an agent from a saved workflow. Documents, memory and
@@ -1072,9 +1178,7 @@ function Studio({ user }: { user: User }) {
                   </small>
                   {drafts.map((draft) =>
                     draft.nodes
-                      .filter(
-                        (n: any) => !["Trigger", "Tests"].includes(n.data.role),
-                      )
+                      .filter((n: any) => isAgent(n.data.role))
                       .map((n: any) => (
                         <button
                           className="entry"
@@ -1100,7 +1204,9 @@ function Studio({ user }: { user: User }) {
                       onChange={(e) => patch({ name: e.target.value })}
                     />
                   </label>
-                  {d.role === "Tests" ? (
+                  {actions[d.role] ? (
+                    <ActionSettings {...{ d, patch, w, drafts }} />
+                  ) : d.role === "Tests" ? (
                     <TestSettings w={w} node={node} patch={patch} />
                   ) : (
                     d.role !== "Trigger" && (
@@ -1206,7 +1312,7 @@ function Studio({ user }: { user: User }) {
                       }}
                     >
                       <Trash2 />
-                      Delete agent
+                      {actions[d.role] ? "Delete node" : "Delete agent"}
                     </button>
                   )}
                 </>
@@ -1228,13 +1334,14 @@ function Studio({ user }: { user: User }) {
                       onChange={(e) => edit({ task: e.target.value })}
                     />
                   </label>
+                  <Automation key={w.memoryId} w={w} uid={user.id} />
                   <Models
                     all
                     uid={user.id}
                     patch={(change) =>
                       edit({
                         nodes: w.nodes.map((n: any) =>
-                          ["Tests", "Trigger"].includes(n.data.role)
+                          !isAgent(n.data.role)
                             ? n
                             : { ...n, data: { ...n.data, ...change } },
                         ),
@@ -1254,6 +1361,17 @@ function Studio({ user }: { user: User }) {
                   >
                     New blank workflow
                   </button>
+                  <button
+                    className="access"
+                    onClick={() => load(routingExample())}
+                  >
+                    <Workflow />
+                    Load routing example
+                  </button>
+                  <small>
+                    Try support triage with two branches and a review step. No
+                    AI key needed.
+                  </small>
                   <button onClick={() => load(seed)}>Load example</button>
                   <button className="access" onClick={() => load(example())}>
                     <FlaskConical />

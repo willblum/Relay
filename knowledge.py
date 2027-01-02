@@ -130,7 +130,9 @@ def upload(workflow: uuid.UUID, file: Upload):
                     for i, (page, text) in enumerate(chunks, 1)
                 ],
             )
-    return dict(id=str(key), name=file.name, count=len(chunks))
+    from automation import uploaded
+
+    return uploaded(workflow, dict(id=str(key), name=file.name, count=len(chunks)))
 
 
 @router.post("/{workflow}/{doc}/remove")
