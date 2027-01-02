@@ -46,6 +46,7 @@ import {
 
 import { checks, TestSettings, Reports } from "./feedback";
 import { FlaskConical } from "lucide-react";
+import { Models, label as modelLabel, providerOf } from "./models";
 const local = "llama3.2:3b";
 const roles: any = {
   Manager: [
@@ -137,16 +138,14 @@ function Card({ data: d, selected }: any) {
       </div>
       <div className="foot">
         {trigger ? <MousePointer2 size={15} /> : <Box size={15} />}
-        <span className="grow">
+        <span className="grow" title={modelLabel(d)}>
           {trigger
             ? "Manual run"
             : d.state === "blocked"
               ? "Needs review"
               : d.role === "Tests"
                 ? "Docker · " + (d.maxFixes ?? 2) + " fixes"
-                : d.model === local
-                  ? "Llama 3.2 3B"
-                  : d.model}
+                : modelLabel(d)}
         </span>
         {d.approval && <ShieldCheck size={15} />}
         {d.attempt > 1 && <b>×{d.attempt}</b>}
@@ -779,7 +778,7 @@ function Studio({ user }: { user: User }) {
           </div>
           <section className={open ? "expanded" : ""}>
             <div className="tabs">
-              {["Activity", "Tasks", "Tests", "Output"].map((s, i) => (
+              {["Activity", "Tasks", "Tests", "Output", "Usage"].map((s, i) => (
                 <button
                   className={s === tab ? "tab" : ""}
                   key={s}
@@ -811,7 +810,15 @@ function Studio({ user }: { user: User }) {
                 <Coins />
                 {active?.tokens || 0} tokens
               </span>
-              <span>$0.00</span>
+              <span title="Cloud charges are tracked by the provider">
+                {(active?.workflow ?? w).nodes.some(
+                  (n: any) =>
+                    !["Tests", "Trigger"].includes(n.data.role) &&
+                    !["ollama", "simulation"].includes(providerOf(n.data)),
+                )
+                  ? "Cloud billing"
+                  : "$0.00"}
+              </span>
               <button title="Toggle console" onClick={() => expand(!open)}>
                 {open ? <ChevronDown /> : <ChevronUp />}
               </button>
@@ -819,7 +826,19 @@ function Studio({ user }: { user: User }) {
             {open && (
               <div className="logs">
                 {error && <p onClick={() => warn("")}>{error} ×</p>}
-                {tab === "Tests" ? (
+                {tab === "Usage" ? (
+                  Object.keys(active?.usage || {}).length ? (
+                    Object.entries(active.usage).map(([model, v]: any) => (
+                      <p key={model}>
+                        <b>{model}</b>
+                        {v.input} input · {v.output} output ·{" "}
+                        {v.input + v.output} total tokens
+                      </p>
+                    ))
+                  ) : (
+                    <p>No model usage recorded.</p>
+                  )
+                ) : tab === "Tests" ? (
                   <Reports run={active} />
                 ) : tab === "Tasks" ? (
                   (active?.workflow || w).nodes.map((n: any) => (
@@ -964,6 +983,7 @@ function Studio({ user }: { user: User }) {
               <br />
               <br />
               History restores the saved graph. Replay starts a fresh execution.
+              Cloud providers receive the agent context and may bill for usage.
               Local inference has no API charge.
             </div>
           ) : (
@@ -1087,18 +1107,7 @@ function Studio({ user }: { user: User }) {
                             </small>
                           </label>
                         )}
-                        <label>
-                          Ollama model or Simulation
-                          <input
-                            list="models"
-                            value={d.model}
-                            onChange={(e) => patch({ model: e.target.value })}
-                          />
-                        </label>
-                        <datalist id="models">
-                          <option value={local} />
-                          <option value="Simulation" />
-                        </datalist>
+                        <Models uid={user.id} data={d} patch={patch} />
                         <label>
                           Retries on temporary model or search errors
                           <select
@@ -1182,26 +1191,19 @@ function Studio({ user }: { user: User }) {
                       onChange={(e) => edit({ task: e.target.value })}
                     />
                   </label>
-                  <label>
-                    Set all agent models
-                    <select
-                      value=""
-                      onChange={(e) =>
-                        edit({
-                          nodes: w.nodes.map((n: any) => ({
-                            ...n,
-                            data: { ...n.data, model: e.target.value },
-                          })),
-                        })
-                      }
-                    >
-                      <option disabled value="">
-                        Choose model
-                      </option>
-                      <option>{local}</option>
-                      <option>Simulation</option>
-                    </select>
-                  </label>
+                  <Models
+                    all
+                    uid={user.id}
+                    patch={(change) =>
+                      edit({
+                        nodes: w.nodes.map((n: any) =>
+                          ["Tests", "Trigger"].includes(n.data.role)
+                            ? n
+                            : { ...n, data: { ...n.data, ...change } },
+                        ),
+                      })
+                    }
+                  />
                   <button
                     onClick={() =>
                       load({

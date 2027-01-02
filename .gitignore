@@ -9,3 +9,4 @@ __pycache__
 check.png
 next-env.d.ts
 supabase/.temp/
+!.env.providers.example

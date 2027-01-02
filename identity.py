@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 load_dotenv(".env")
 load_dotenv(".env.local")
+provider_owner = ContextVar("provider_owner", default=False)
 owner = ContextVar("relay_owner", default=None)
 _tls = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 

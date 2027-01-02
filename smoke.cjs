@@ -14,7 +14,7 @@ const { chromium } = require("playwright");
       await p.getByRole("checkbox").last().check();
       await p.locator("aside h3 button").click();
       await p.getByText("Workflow task", { exact: true }).first().click();
-      await p.locator("select").selectOption("Simulation");
+      await p.locator(".models select").first().selectOption("simulation"); await p.getByText("Apply to all agents").click();
       await p.locator("aside h3 button").click();
       await p.getByText("Run workflow").click();
       await p.getByText("Approve Planner").click({ timeout: 6000 });

@@ -2,6 +2,7 @@ import asyncio
 import json
 import httpx
 import agent_tools
+from providers import chat, provider
 
 
 async def retry(operation, count, notice, checkpoint):
@@ -18,18 +19,6 @@ async def retry(operation, count, notice, checkpoint):
                 raise
             notice(f"Transient error. Retry {attempt+1} of {count}")
             await asyncio.sleep(2**attempt)
-
-
-async def chat(d, messages, tools):
-    payload = dict(
-        model=d["model"], stream=False, options=dict(num_predict=500), messages=messages
-    )
-    if tools:
-        payload["tools"] = tools
-    async with httpx.AsyncClient(timeout=240, trust_env=False) as client:
-        res = await client.post("http://127.0.0.1:11434/api/chat", json=payload)
-        res.raise_for_status()
-        return res.json()
 
 
 async def generate(d, prompt, r, notice, checkpoint, review):
@@ -52,6 +41,10 @@ async def generate(d, prompt, r, notice, checkpoint, review):
             checkpoint,
         )
         r["tokens"] += data.get("prompt_eval_count", 0) + data.get("eval_count", 0)
+        model_key = provider(d) + " / " + d["model"]
+        usage = r.setdefault("usage", {}).setdefault(model_key, dict(input=0, output=0))
+        usage["input"] += data.get("prompt_eval_count", 0)
+        usage["output"] += data.get("eval_count", 0)
         message = data["message"]
         calls = message.get("tool_calls") or []
         if not calls:
@@ -79,7 +72,10 @@ async def generate(d, prompt, r, notice, checkpoint, review):
                 if name in agent_tools.integrations.CONFIG
                 else name + " → " + result
             )
-            messages.append(dict(role="tool", tool_name=name, content=result))
+            tool_message = dict(role="tool", tool_name=name, content=result)
+            if provider(d) != "ollama":
+                tool_message["tool_call_id"] = call["id"]
+            messages.append(tool_message)
             remaining -= 1
 
 

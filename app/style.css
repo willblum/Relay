@@ -781,3 +781,33 @@ nav button.user {
   margin-top: 0;
   color: #8fffd7;
 }
+.models {
+  background: #081510;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  margin: 15px 0;
+}
+.models label {
+  margin: 10px 0;
+}
+.models a,
+.models .keyInfo {
+  color: var(--mint);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.modelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.models select {
+  max-width: 100%;
+}
+aside fieldset {
+  min-width: 0;
+}
+.models [role="alert"] {
+  color: #ff9e89;
+}

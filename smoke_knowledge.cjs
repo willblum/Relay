@@ -14,10 +14,10 @@ const assert = require("node:assert/strict");
       .fill(
         "How many days of volunteer leave do employees receive at Fernbank?",
       );
-    await p.locator("aside select").selectOption("Simulation");
+    await p.locator(".models select").first().selectOption("simulation"); await p.getByText("Apply to all agents").click();
     await p.locator("aside h3 button").click();
     await p.getByText("Planner", { exact: true }).click();
-    await p.locator('input[list="models"]').fill("llama3.2:3b");
+    await p.locator(".models select").first().selectOption("ollama"); await p.locator('input[list="models"]').fill("llama3.2:3b");
     await p
       .locator("aside textarea")
       .fill("Answer the question using the document. Cite the source.");

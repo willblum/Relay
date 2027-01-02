@@ -28,7 +28,24 @@ Start the API and web server in separate terminals.
 npm.cmd run dev
 ```
 
-Open http://127.0.0.1:3000. Run Ollama with llama3.2:3b installed, or choose Workflow task → Set all agent models → Simulation. Enter any installed Ollama tag in an agent's model field.
+Open http://127.0.0.1:3000. Run Ollama with llama3.2:3b installed, or choose Workflow task → Set all agent models → Simulation and click **Apply to all agents**.
+
+## Choose AI providers
+
+Select an agent, choose **AI model > Provider**, then select a preset or enter a model ID. Existing local workflows default to Ollama. Simulation and local Ollama require no cloud key.
+
+1. Copy .env.providers.example to .env.providers in the backend root if absent. Set RELAY_PROVIDER_OWNER_EMAIL in the backend .env to the verified account allowed to use plain keys. Restart FastAPI after changing .env.
+2. Fill in only the keys you need in .env.providers. For another user, append an underscore and their lowercase Supabase UUID without hyphens to the variable name. These account-specific values take precedence.
+3. Save and click **Refresh providers**. The backend reads .env.providers on demand. Access and model availability are checked during execution.
+
+| Provider | Variable |
+| --- | --- |
+| [OpenAI](https://platform.openai.com/api-keys) | OPENAI_API_KEY |
+| [Anthropic](https://platform.claude.com/settings/keys) | ANTHROPIC_API_KEY |
+| [Google Gemini](https://aistudio.google.com/apikey) | GEMINI_API_KEY |
+| [OpenRouter](https://openrouter.ai/settings/keys) | OPENROUTER_API_KEY |
+
+Keep keys out of workflows, browser variables and Git. Cloud requests can incur charges and send agent instructions, upstream outputs, memory, retrieved passages and tool results to external services. Check **Usage** for reported token counts by provider and model. Check provider dashboards for billing.
 
 ## Try it
 
@@ -51,7 +68,7 @@ The scheduler records attempts and suite reports in the run history. It puts jus
 
 ## Documents and retrieval
 
-Install the local embedding model with `ollama pull all-minilm`. In **Documents** (book icon), upload a trusted file and select the agents allowed to use it. Ask a specific question in Workflow task. Use an Ollama model, since Simulation does not retrieve documents. The Activity tab lists retrieved sources independently of any model-generated citations.
+Install the local embedding model with `ollama pull all-minilm`. In **Documents** (book icon), upload a trusted file and select the agents allowed to use it. Ask a specific question in Workflow task. Use a live model, since Simulation does not retrieve documents. The Activity tab lists retrieved sources independently of any model-generated citations.
 
 - Supports UTF-8 TXT, Markdown and CSV, DOCX paragraphs and tables, and text-based PDF. Limit 5 MiB, 150 PDF pages and 300 passages per document. No OCR. Split large files first.
 - Relay stores extracted text and embeddings in PostgreSQL under the workflow ID. Original file bytes are not retained. A local Ollama embedding plus keyword overlap ranks assigned passages. Up to four matches enter the prompt with filename, passage number and PDF page where available. Ranking scans the selected passages, so this is intended for small libraries.
@@ -72,7 +89,7 @@ For example, enable GitHub for the researcher and ask it to call github_issues f
 
 ## Tools, routing and retries
 
-Use a tool-capable Ollama model such as llama3.2:3b. Click an agent and enable only the tools it needs under **Memory and permissions**. Simulation skips tools and persistent memory. A model can choose not to call a tool. Check Activity for actual results.
+Use a tool-capable model such as llama3.2:3b. Click an agent and enable only the tools it needs under **Memory and permissions**. Simulation skips tools and persistent memory. A model can choose not to call a tool. Check Activity for actual results.
 
 - **Web search** — Try “Call web_search once for PostgreSQL documentation. Report the first URL.” Review the exact query before sending it to Bing. Relay reads up to five RSS results, including links and snippets. It does not open result pages. Results can be inaccurate and the endpoint can rate-limit requests.
 - **Docker Python** — Start Docker Desktop and run `docker pull python:3.13-alpine`. Try “Use Python to print the sum of squares from 1 through 100.” Review the script before approving it. Each script runs once with no host mounts, no external network, a read-only container filesystem, an unprivileged UID, dropped capabilities, 96 MiB RAM, half a CPU, 12 processes, 8 KiB output and a six-second in-container timeout. There is no host fallback. Only approve code you understand. Containers are not a sufficient boundary for a public, hostile multi-tenant service.
