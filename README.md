@@ -34,6 +34,41 @@ npm.cmd run dev
 
 Open http://127.0.0.1:3000. Run Ollama with llama3.2:3b installed, or choose Workflow task → Set all agent models → Simulation and click **Apply to all agents**.
 
+## Development containers
+
+With Docker Desktop running Linux containers, build the local image once on each worker host. Rebuild when Dockerfile.dev changes.
+
+```powershell
+Get-Content Dockerfile.dev | docker build -t relay-dev:1 -
+```
+
+In a fresh draft open **Workflow task → Load container lab**. Run and review each file and test approval. The simulated developers produce real files. Express serves the frontend and forwards POST /save to Flask. A failed button check goes back to the frontend agent. Open Tests to compare both rounds. This demo downloads public packages on each round.
+
+For your own workspace, place a relay.json file at the root. Include one or both commands. Each command starts in the project root, with PORT set to 3000 for frontend or 8000 for backend and HOST set to 127.0.0.1. Use python, node or npm as the first argument. For npm scripts configure the correct port explicitly if your framework ignores PORT.
+
+```json
+{
+  "frontend": ["npm", "run", "dev"],
+  "backend": ["python", "server.py"]
+}
+```
+
+Use exact versions in root package.json dependencies and devDependencies (for example "express" with version "5.1.0") and root requirements.txt (for example flask==3.1.2). Maximum 40 direct packages. Lockfiles are ignored, so transitive versions may change. Only approve trusted dependencies. The installer uses Docker bridge networking with npm lifecycle scripts disabled and pip binary wheels only. It receives package coordinates before the workspace is sent. After network disconnection Relay copies the approved snapshot via stdin. No host project mounts, Docker socket or published ports. Code Studio's browser preview remains independent of these temporary servers.
+
+- In a Tests node enable **Test workspace files → Development container**. Assign each suite to a developer. Each Python suite needs a top-level assert. Both suites share one fresh instance per round. A failed assertion follows the existing correction limit. Invalid manifests and installer errors stop that round.
+- In Plugins select **Read and test** or **Read, write and test**, leave the fixed output path empty and enable **Allow app server tests**. Tool-capable agents can call test_app with Python checks after writing project files. Each invocation requires approval. Treat results as untrusted diagnostics, since app and tests share a container.
+- Each invocation is limited to 150 seconds with 1 CPU, 1 GiB memory, 96 processes and 640 MiB temporary storage. Servers have about 10 seconds to listen and each suite has 10 seconds to finish. No installed dependencies or runtime writes persist.
+
+Example frontend suite
+
+```python
+from urllib.request import urlopen
+page = urlopen("http://127.0.0.1:3000/", timeout=5)
+assert page.status == 200 and b"<button" in page.read()
+```
+
+Set TEST_DEVBOX=1 when running Python unittest discovery to include the live npm, pip, loopback and HTTP integration test.
+
 ## Code studio
 
 Open **Code studio** in a draft. Use **+** to create a file or **Import** to enter a GitHub URL or owner/repository. Choose a branch, tag or SHA, browse the snapshot, and select files. Review overlapping paths before importing. This copies text into your workflow, with no Git checkout, sync or push. Public repositories work without a token. Private repositories require read access through your GitHub connection or the integration owner's configured GitHub token. Avoid importing secrets. Workflow files may be sent to model providers.

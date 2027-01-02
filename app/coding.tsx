@@ -11,6 +11,8 @@ export const reviews: Record<string, string> = {
   write_file:
     "Save this change in the current run? Your computer’s project files stay untouched.",
   read_file: "Share this file’s contents with the selected model?",
+  test_app:
+    "Install dependencies from public registries and run this project? Package names and versions go online. Servers and tests run offline in Docker. Only approve trusted packages and code.",
   run_tests:
     "Run these checks against this snapshot in a temporary offline Python container?",
 };
@@ -107,6 +109,16 @@ export function PluginPanel({ w, uid, edit, live, initial }: any) {
               />
             </label>
           </>
+        )}
+        {["test", "develop"].includes(d.workspace) && !d.outputFile && (
+          <label>
+            <input
+              type="checkbox"
+              checked={!!d.devContainer}
+              onChange={(e) => patch({ devContainer: e.target.checked })}
+            />{" "}
+            Allow app server tests
+          </label>
         )}
         <small>
           {d.outputFile &&

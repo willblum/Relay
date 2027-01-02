@@ -29,6 +29,16 @@ export function TestSettings({ w, node, patch }: any) {
         />{" "}
         Test workspace files
       </label>
+      {d.fileTests && (
+        <label>
+          <input
+            type="checkbox"
+            checked={!!d.devContainer}
+            onChange={(e) => patch({ devContainer: e.target.checked })}
+          />{" "}
+          Development container
+        </label>
+      )}
       <label>
         Maximum correction rounds
         <Choice
@@ -68,7 +78,14 @@ export function TestSettings({ w, node, patch }: any) {
           )}
         </div>
       ))}
-      {d.fileTests ? (
+      {d.fileTests && d.devContainer ? (
+        <small>
+          Define commands in relay.json. Both suites share one fresh container
+          per round. Use urllib.request to test 127.0.0.1 on port 3000 for
+          frontend and 8000 for backend. Pin exact versions in root package.json
+          and requirements.txt.
+        </small>
+      ) : d.fileTests ? (
         <small>
           Use relative paths and imports from the project root. Each suite gets
           a fresh copy in Docker. Failures return to the assigned developer.

@@ -1,5 +1,5 @@
 import github_import
-import workspace, plugins
+import workspace, plugins, devbox
 import connections
 import automation, actions, runtime_db
 import storage, identity, providers, os
@@ -224,11 +224,16 @@ async def execute(r, parent=None, forward=None):
                 suites = {
                     side: d[side + "Test"] for side in feedback.SIDES if d.get(side)
                 }
-                await review("run_tests", dict(files=snapshot, suites=suites))
-                results = {}
-                for side, code in suites.items():
+                if d.get("devContainer") is True:
+                    await review("test_app", dict(files=snapshot, suites=suites))
                     await gate()
-                    results[side] = await workspace.test(snapshot, code)
+                    results = await devbox.run(snapshot, suites, notice)
+                else:
+                    await review("run_tests", dict(files=snapshot, suites=suites))
+                    results = {}
+                    for side, code in suites.items():
+                        await gate()
+                        results[side] = await workspace.test(snapshot, code)
             else:
                 results = await feedback.check(d, out, review, gate)
             await gate()

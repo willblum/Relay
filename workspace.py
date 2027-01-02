@@ -1,3 +1,5 @@
+import devbox
+
 """Per-run, bounded text files. No user or model path is opened on the host."""
 
 import re, json, io, zipfile, uuid
@@ -6,6 +8,10 @@ import agent_tools, automation, storage
 
 router = APIRouter()
 TOOLS = {
+    "test_app": (
+        'Start app servers and run Python HTTP assertions in Docker. Root relay.json maps frontend and/or backend to command arrays, e.g. {"frontend":["node","web.js"]}. Use python/node/npm, ports 3000 frontend and 8000 backend on 127.0.0.1. Root package.json and requirements.txt require exact versions. No external network at runtime.',
+        {"code": 4000},
+    ),
     "list_files": ("List workspace paths.", {}),
     "read_file": ("Read one workspace file.", {"path": 120}),
     "write_file": (
@@ -67,6 +73,8 @@ def allowed(d):
         names.append("write_file")
     if mode in ("test", "develop"):
         names.append("run_tests")
+        if d.get("devContainer") is True:
+            names.append("test_app")
     return names
 
 
@@ -186,6 +194,12 @@ async def invoke(d, r, name, args, review):
         return "Saved " + key
     snapshot = files.copy()
     await review(name, dict(files=snapshot, **args))
+    if name == "test_app":
+        try:
+            result = await devbox.run(snapshot, {"app": args["code"]})
+            return json.dumps(result["app"])
+        except ValueError as exc:
+            return json.dumps(dict(passed=False, message=str(exc)))
     return json.dumps(await test(snapshot, args["code"]))
 
 

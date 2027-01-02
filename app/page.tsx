@@ -308,6 +308,53 @@ function example() {
     ].map(([source, target]) => ({ source, target, id: source + target })),
   };
 }
+function containerExample() {
+  const w = codingExample();
+  w.name = "Full stack · Container lab";
+  w.task =
+    "Build a real Save button in frontend/index.html and implement save() returning {'saved': True} in backend/app.py. Return only the assigned file.";
+  w.files = {
+    "relay.json": JSON.stringify(
+      { frontend: ["node", "web.cjs"], backend: ["python", "server.py"] },
+      null,
+      2,
+    ),
+    "package.json": JSON.stringify({ dependencies: { express: "5.1.0" } }),
+    "requirements.txt": "flask==3.1.2",
+    "web.cjs": `const express = require("express")
+const app = express()
+app.use(express.static("frontend"))
+app.post("/save", async (_, res) => {
+ const result = await fetch("http://127.0.0.1:8000/save", {method:"POST"})
+ res.json(await result.json())
+})
+app.listen(3000,"127.0.0.1")`,
+    "server.py": `from flask import Flask
+from backend.app import save
+app=Flask(__name__)
+app.post("/save")(save)
+app.run(port=8000)`,
+  };
+  w.nodes[1].data.demoOutputs = [
+    "<div>Save</div>",
+    `<button onclick="fetch('/save',{method:'POST'}).then(r=>r.json()).then(data=>this.textContent=data.saved?'Saved':'Retry')">Save</button>`,
+  ];
+  Object.assign(w.nodes[3].data, {
+    devContainer: true,
+    frontendTest: `from urllib.request import urlopen
+html=urlopen("http://127.0.0.1:3000/").read()
+assert b"<button" in html, "Use a real Save button"
+print("Save button served")`,
+    backendTest: `from urllib.request import urlopen
+import json
+def saved(port):
+    response=urlopen(f"http://127.0.0.1:{port}/save",data=b"")
+    return json.load(response)["saved"]
+assert saved(8000) is True and saved(3000) is True, "Expected saved=true"
+print("Direct and proxied POST passed")`,
+  });
+  return w;
+}
 function codingExample() {
   const w: any = example();
   w.name = "Save form · Coding lab";
@@ -1464,6 +1511,17 @@ function Studio({ user }: { user: User }) {
                   <small>
                     Two simulated developers, real files and Docker tests.
                     Switch to live models for AI coding.
+                  </small>
+                  <button
+                    className="access"
+                    onClick={() => load(containerExample())}
+                  >
+                    <FileCode2 />
+                    Load container lab
+                  </button>
+                  <small>
+                    Run Express and Flask in Docker. Watch a failed HTTP check
+                    return to the frontend developer.
                   </small>
                   <details className="fold">
                     <summary>Schedules & triggers</summary>
