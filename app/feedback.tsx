@@ -1,3 +1,4 @@
+import { Choice } from "./choice";
 const sides = ["frontend", "backend"];
 export const checks = {
   frontendTest: `assert "<button" in frontend and "Save" in frontend, "Add a Save button"`,
@@ -21,22 +22,22 @@ export function TestSettings({ w, node, patch }: any) {
       </p>
       <label>
         Maximum correction rounds
-        <select
+        <Choice
           value={d.maxFixes ?? 2}
-          onChange={(e) => patch({ maxFixes: Number(e.target.value) })}
+          onChange={(value) => patch({ maxFixes: Number(value) })}
         >
           {[1, 2, 3, 4, 5].map((n) => (
             <option key={n}>{n}</option>
           ))}
-        </select>
+        </Choice>
       </label>
       {sides.map((side) => (
         <div className="suite" key={side}>
           <label>
             On {side} failure, return to
-            <select
+            <Choice
               value={d[side] || ""}
-              onChange={(e) => patch({ [side]: e.target.value })}
+              onChange={(value) => patch({ [side]: value })}
             >
               <option value="">No {side} suite</option>
               {inputs.map((n: any) => (
@@ -44,7 +45,7 @@ export function TestSettings({ w, node, patch }: any) {
                   {n.data.name}
                 </option>
               ))}
-            </select>
+            </Choice>
           </label>
           {d[side] && (
             <label>

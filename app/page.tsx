@@ -1,4 +1,6 @@
 "use client";
+import { Choice } from "./choice";
+import { Problem } from "./problem";
 import { useState, useEffect, useRef } from "react";
 import {
   ReactFlow,
@@ -357,6 +359,19 @@ function Studio({ user }: { user: User }) {
       ),
     });
   }
+  useEffect(() => {
+    if (!panel) return;
+    function dismiss(event: KeyboardEvent) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.querySelector("dialog[open],.choiceMenu,.accountMenu")
+      )
+        show("");
+    }
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [panel]);
   const review = useRef<HTMLDialogElement>(null);
   const requestVersion = useRef(0);
   async function refresh() {
@@ -495,7 +510,10 @@ function Studio({ user }: { user: User }) {
     });
     show(id);
   }
+  const [sending, send] = useState(false);
   async function run(action = "", spec = w) {
+    if (sending) return;
+    send(true);
     warn("");
     try {
       const response = await apiFetch(
@@ -520,6 +538,8 @@ function Studio({ user }: { user: User }) {
     } catch (e: any) {
       expand(true);
       warn(e.message);
+    } finally {
+      send(false);
     }
   }
   const events = active?.events || [],
@@ -549,6 +569,8 @@ function Studio({ user }: { user: User }) {
     show("");
     setTimeout(() => f.fitView({ padding: 0.09, maxZoom: 1.15 }), 100);
   }
+  if (!ready && error)
+    return <Problem code={503} retry={() => location.reload()} />;
   if (!ready)
     return (
       <main className="auth">
@@ -591,9 +613,12 @@ function Studio({ user }: { user: User }) {
             <pre>{JSON.stringify(pending.args, null, 2)}</pre>
           )}
           <div className="row">
-            <button onClick={() => run("stop")}>Reject and stop</button>
+            <button disabled={sending} onClick={() => run("stop")}>
+              Reject and stop
+            </button>
             <button
               className="primary"
+              disabled={sending}
               onClick={() => {
                 review.current?.close();
                 run("approve");
@@ -626,25 +651,26 @@ function Studio({ user }: { user: User }) {
         <em />
         <button
           title="Undo"
-          disabled={!past.current.length || live}
+          disabled={!past.current.length || live || sending}
           onClick={() => restore(true)}
         >
           <Undo2 />
         </button>
         <button
           title="Redo"
-          disabled={!future.current.length || live}
+          disabled={!future.current.length || live || sending}
           onClick={() => restore(false)}
         >
           <Redo2 />
         </button>
         {live ? (
           <>
-            <button onClick={() => run("stop")} title="Stop">
+            <button disabled={sending} onClick={() => run("stop")} title="Stop">
               <Square />
             </button>
             <button
               className="primary"
+              disabled={sending}
               onClick={() =>
                 tool
                   ? review.current?.showModal()
@@ -657,21 +683,28 @@ function Studio({ user }: { user: User }) {
                     )
               }
             >
-              {tool
-                ? "Review " + pending.name
-                : waiting
-                  ? "Approve " +
-                    active.workflow.nodes.find((n: any) => n.id === waiting)
-                      ?.data.name
-                  : status === "Paused"
-                    ? "Resume"
-                    : "Pause"}
+              {sending
+                ? "Updating..."
+                : tool
+                  ? "Review " + pending.name
+                  : waiting
+                    ? "Approve " +
+                      active.workflow.nodes.find((n: any) => n.id === waiting)
+                        ?.data.name
+                    : status === "Paused"
+                      ? "Resume"
+                      : "Pause"}
             </button>
           </>
         ) : (
-          <button className="primary" onClick={() => run()}>
+          <button
+            className="primary"
+            disabled={sending}
+            aria-busy={sending}
+            onClick={() => run()}
+          >
             <Play size={15} fill="currentColor" />
-            Run workflow
+            {sending ? "Starting..." : "Run workflow"}
           </button>
         )}
       </header>
@@ -690,7 +723,10 @@ function Studio({ user }: { user: User }) {
               key={label}
               title={label}
               className={(panel || "Canvas") === label ? "on" : ""}
-              onClick={() => show(label === "Canvas" ? "" : label)}
+              aria-pressed={(panel || "Canvas") === label}
+              onClick={() =>
+                show(label === "Canvas" || label === panel ? "" : label)
+              }
             >
               <Icon />
             </button>
@@ -707,11 +743,11 @@ function Studio({ user }: { user: User }) {
                 fitView
                 fitViewOptions={{ padding: 0.09, maxZoom: 1.15 }}
                 minZoom={0.2}
-                nodesDraggable={!hand && !live}
-                nodesConnectable={!live}
+                nodesDraggable={!hand && !live && !sending}
+                nodesConnectable={!live && !sending}
                 panOnDrag={hand ? true : [1, 2]}
                 selectionOnDrag={!hand}
-                deleteKeyCode={live ? null : ["Backspace", "Delete"]}
+                deleteKeyCode={live || sending ? null : ["Backspace", "Delete"]}
                 onNodeDragStart={remember}
                 onNodesChange={(c) =>
                   set((a: any) => ({
@@ -758,13 +794,13 @@ function Studio({ user }: { user: User }) {
                 <Hand />
               </button>
               <em />
-              <button disabled={live} onClick={() => add()}>
+              <button disabled={live || sending} onClick={() => add()}>
                 <Plus />
                 Add agent
               </button>
               <button
                 title="Add Tests node"
-                disabled={live}
+                disabled={live || sending}
                 onClick={() => add("Tests")}
               >
                 <FlaskConical />
@@ -897,13 +933,14 @@ function Studio({ user }: { user: User }) {
       </div>
       {panel && (
         <aside
+          key={panel}
           className={
             ["Documents", "Tool library"].includes(panel) ? "library" : ""
           }
         >
           <h3>
             {edge ? "Route condition" : d ? "Configure node" : panel}
-            <button onClick={() => show("")}>
+            <button title="Close panel" onClick={() => show("")}>
               <X />
             </button>
           </h3>
@@ -913,7 +950,7 @@ function Studio({ user }: { user: User }) {
               key={panel + w.memoryId}
               mode={panel}
               w={w}
-              live={live}
+              live={live || sending}
               edit={edit}
             />
           ) : panel === "History" ? (
@@ -925,7 +962,7 @@ function Studio({ user }: { user: User }) {
                     <button
                       className="entry"
                       key={draft.memoryId}
-                      disabled={live}
+                      disabled={live || sending}
                       onClick={() => load(draft)}
                     >
                       {draft.name || "Untitled workflow"}
@@ -944,7 +981,7 @@ function Studio({ user }: { user: User }) {
                         {new Date(a.start).toLocaleString()} · {a.tokens} tokens
                       </small>
                       <button
-                        disabled={live}
+                        disabled={live || sending}
                         onClick={() => {
                           load(a.workflow);
                           select(a.id);
@@ -955,7 +992,7 @@ function Studio({ user }: { user: User }) {
                         Restore & inspect
                       </button>
                       <button
-                        disabled={live}
+                        disabled={live || sending}
                         onClick={() => {
                           load(a.workflow);
                           run("", a.workflow);
@@ -987,20 +1024,20 @@ function Studio({ user }: { user: User }) {
               Local inference has no API charge.
             </div>
           ) : (
-            <fieldset disabled={live}>
+            <fieldset disabled={live || sending}>
               {edge ? (
                 <>
                   <label>
                     Run destination when source output
-                    <select
+                    <Choice
                       value={edge.data?.op || "always"}
-                      onChange={(e) => route({ op: e.target.value })}
+                      onChange={(value) => route({ op: value })}
                     >
                       <option value="always">Always pass</option>
                       <option value="contains">Contains</option>
                       <option value="excludes">Does not contain</option>
                       <option value="equals">Equals</option>
-                    </select>
+                    </Choice>
                   </label>
                   {edge.data?.op && edge.data.op !== "always" && (
                     <label>
@@ -1070,16 +1107,16 @@ function Studio({ user }: { user: User }) {
                       <>
                         <label>
                           Role
-                          <select
+                          <Choice
                             value={d.role}
-                            onChange={(e) => patch({ role: e.target.value })}
+                            onChange={(value) => patch({ role: value })}
                           >
                             {Object.keys(roles)
                               .filter((k) => k !== "Trigger" && k !== "Tests")
                               .map((k) => (
                                 <option key={k}>{k}</option>
                               ))}
-                          </select>
+                          </Choice>
                         </label>
                         <label>
                           Instructions
@@ -1110,16 +1147,16 @@ function Studio({ user }: { user: User }) {
                         <Models uid={user.id} data={d} patch={patch} />
                         <label>
                           Retries on temporary model or search errors
-                          <select
+                          <Choice
                             value={d.retries ?? 0}
-                            onChange={(e) =>
-                              patch({ retries: Number(e.target.value) })
+                            onChange={(value) =>
+                              patch({ retries: Number(value) })
                             }
                           >
                             {[0, 1, 2, 3].map((x) => (
                               <option key={x}>{x}</option>
                             ))}
-                          </select>
+                          </Choice>
                         </label>
                         <button
                           className="access"

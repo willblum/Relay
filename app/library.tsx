@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Mail,
   Hash,
@@ -145,15 +145,10 @@ export function Library({ mode, w, live, edit, uid }: any) {
       setBusy("");
     }
   }
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [target, choose] = useState<Doc | null>(null);
   async function remove(file: Doc) {
-    if (
-      !confirm(
-        "Delete " +
-          file.name +
-          " from this workflow? Past runs may still contain excerpts.",
-      )
-    )
-      return;
+    dialog.current?.close();
     setBusy("Removing…");
     warn("");
     try {
@@ -204,6 +199,25 @@ export function Library({ mode, w, live, edit, uid }: any) {
           stay on the API server.
         </small>
       )}
+      <dialog ref={dialog} aria-labelledby="delete-title">
+        <h3 id="delete-title">Delete document?</h3>
+        <p>
+          Remove <strong>{target?.name}</strong> from this workflow? Past runs
+          may still contain excerpts.
+        </p>
+        <div className="row">
+          <button autoFocus onClick={() => dialog.current?.close()}>
+            Cancel
+          </button>
+          <button
+            className="danger"
+            disabled={!target || live || !!busy}
+            onClick={() => target && remove(target)}
+          >
+            Delete document
+          </button>
+        </div>
+      </dialog>
       {busy && <p role="status">{busy}</p>}
       {error && <p role="alert">{error}</p>}
       {docs ? (
@@ -222,7 +236,10 @@ export function Library({ mode, w, live, edit, uid }: any) {
                 <button
                   title="Delete document"
                   disabled={live || !!busy}
-                  onClick={() => remove(file)}
+                  onClick={() => {
+                    choose(file);
+                    dialog.current?.showModal();
+                  }}
                 >
                   <Trash2 />
                 </button>

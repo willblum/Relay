@@ -1,3 +1,4 @@
+import { Choice } from "./choice";
 import { useEffect, useState } from "react";
 import { RefreshCw, ExternalLink } from "lucide-react";
 import { signedFetch } from "./auth";
@@ -64,6 +65,12 @@ export function Models({
     local: string[];
     configured: Record<string, boolean>;
   } | null>(null);
+  const [applied, mark] = useState(false);
+  useEffect(() => {
+    if (!applied) return;
+    const timer = setTimeout(() => mark(false), 1800);
+    return () => clearTimeout(timer);
+  }, [applied]);
   const [failed, fail] = useState(false);
   const [batch, setBatch] = useState({
     provider: "ollama",
@@ -73,7 +80,7 @@ export function Models({
   const id = providerOf(current),
     provider = options[id] || options.ollama;
   const update = (value: any) =>
-    all ? setBatch({ ...batch, ...value }) : patch(value);
+    all ? (mark(false), setBatch({ ...batch, ...value })) : patch(value);
   async function refresh() {
     fail(false);
     setState(null);
@@ -98,16 +105,21 @@ export function Models({
     <div className="models">
       <div className="modelHeader">
         <b>{all ? "Set all agent models" : "AI model"}</b>
-        <button title="Refresh providers" onClick={refresh}>
+        <button
+          title="Refresh providers"
+          disabled={!state && !failed}
+          aria-busy={!state && !failed}
+          onClick={refresh}
+        >
           <RefreshCw />
         </button>
       </div>
       <label>
         Provider
-        <select
+        <Choice
           value={id}
-          onChange={(e) => {
-            const provider = e.target.value;
+          onChange={(value) => {
+            const provider = value;
             update({
               provider,
               model:
@@ -123,26 +135,26 @@ export function Models({
               {p.key && state && !state.configured[k] ? " · key needed" : ""}
             </option>
           ))}
-        </select>
+        </Choice>
       </label>
       {id !== "simulation" && (
         <>
           <label>
             Model preset
-            <select
+            <Choice
               value={choices.includes(current.model) ? current.model : ""}
-              onChange={(e) => update({ model: e.target.value })}
+              onChange={(value) => update({ model: value })}
             >
               {choices.map((m) => (
                 <option key={m}>{m}</option>
               ))}
               <option value="">Custom model…</option>
-            </select>
+            </Choice>
           </label>
           <label>
             Model ID
             <input
-              list="models"
+              aria-label="Model ID"
               autoComplete="off"
               value={current.model}
               placeholder="Enter a model ID"
@@ -152,11 +164,6 @@ export function Models({
               }}
             />
           </label>
-          <datalist id="models">
-            {choices.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
         </>
       )}
       {failed ? (
@@ -189,9 +196,12 @@ export function Models({
         <button
           className="access"
           disabled={!current.model}
-          onClick={() => patch(batch)}
+          onClick={() => {
+            patch(batch);
+            mark(true);
+          }}
         >
-          Apply to all agents
+          {applied ? "Applied to all agents" : "Apply to all agents"}
         </button>
       )}
     </div>

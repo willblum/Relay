@@ -374,7 +374,7 @@ label {
   font-size: 13px;
 }
 input:not([type="checkbox"]),
-select,
+.choice,
 textarea,
 .entry {
   border: 1px solid #345147;
@@ -540,7 +540,7 @@ dialog pre {
   height: 100%;
 }
 .upload:focus-within {
-  outline: 2px solid orange;
+  outline: 2px solid var(--mint);
 }
 .library [role="alert"] {
   color: #ff9d90;
@@ -620,7 +620,7 @@ dialog::backdrop {
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
-select:focus-visible {
+.choice:focus-visible {
   outline: 2px solid var(--mint);
 }
 @media (max-height: 650px) {
@@ -762,9 +762,6 @@ dialog {
   color: var(--mint);
 }
 .accountMenu {
-  position: absolute;
-  bottom: 58px;
-  left: 16px;
   padding: 18px;
   z-index: 20;
   overflow-wrap: anywhere;
@@ -802,7 +799,7 @@ nav button.user {
   align-items: center;
   justify-content: space-between;
 }
-.models select {
+.models .choice {
   max-width: 100%;
 }
 aside fieldset {
@@ -810,4 +807,261 @@ aside fieldset {
 }
 .models [role="alert"] {
   color: #ff9e89;
+}
+
+button,
+.problem a,
+.upload,
+.card {
+  transition:
+    background-color 0.16s,
+    border-color 0.16s,
+    color 0.16s,
+    box-shadow 0.16s,
+    opacity 0.16s,
+    scale 0.12s;
+}
+button:not(:disabled):active,
+.problem a:active {
+  scale: 0.97;
+}
+button:disabled {
+  cursor: not-allowed;
+  pointer-events: auto;
+}
+button[aria-busy="true"] {
+  cursor: progress;
+}
+button.primary:not(:disabled):hover,
+.problem a.primary:hover {
+  box-shadow: 0 0 20px #38fac02b;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.choice {
+  justify-content: space-between;
+  text-align: left;
+  line-height: 1.5;
+  min-width: 0;
+}
+.choice > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.choice svg {
+  color: #98bbae;
+  flex-shrink: 0;
+  transition: transform 0.16s;
+}
+.choice[data-state="open"] svg {
+  transform: rotate(180deg);
+  color: var(--mint);
+}
+.choice[data-state="open"],
+.choice:enabled:hover,
+.upload:hover {
+  border-color: #40bd94;
+  background: #102c23;
+}
+.choiceMenu,
+.accountMenu {
+  box-shadow:
+    0 14px 42px #0008,
+    inset 0 1px #ffffff08;
+  border: 1px solid #335a4d;
+  background: #0c1c16;
+  border-radius: 13px;
+  z-index: 90;
+}
+.choiceMenu {
+  width: var(--radix-select-trigger-width);
+  max-height: min(300px, var(--radix-select-content-available-height));
+  overflow: hidden;
+  padding: 4px;
+}
+.choiceItem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 10px;
+  border-radius: 8px;
+  color: #c4dbd2;
+  font-size: 13px;
+  line-height: 1.4;
+  outline: none;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+.choiceItem[data-state="checked"] {
+  color: var(--mint);
+  background: #12352a;
+}
+.choiceItem[data-highlighted] {
+  background: #20503f;
+  color: white;
+}
+.choiceItem svg {
+  display: block;
+  color: var(--mint);
+}
+.accountMenu button {
+  width: 100%;
+  background: #173127;
+}
+.accountMenu button:hover {
+  background: #284638;
+}
+.danger {
+  background: #542728;
+  color: #ffc5be;
+}
+.danger:hover {
+  background: #723130;
+}
+dialog p {
+  overflow-wrap: anywhere;
+}
+aside h3:first-child {
+  position: sticky;
+  top: -22px;
+  background: #0c1713;
+  z-index: 2;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.auth .brand {
+  font-size: 23px;
+}
+.problem h1 {
+  margin-top: 20px;
+}
+.problem a,
+.problem .alternate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 8px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.problem .alternate {
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px;
+  color: #bde9d9;
+}
+.problem .alternate:hover {
+  background: #133328;
+}
+.signal {
+  display: flex;
+  align-items: center;
+  margin: 32px 0 10px;
+  gap: 10px;
+  color: var(--mint);
+  font-size: 60px;
+  letter-spacing: -3px;
+  background: radial-gradient(ellipse, #0a4836, transparent 72%);
+}
+.signal strong {
+  font-weight: 550;
+}
+.signal i {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #36dba8);
+  flex: 1;
+}
+.signal i:after {
+  content: "";
+  display: block;
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: var(--mint);
+  transform: translateY(-3px);
+  box-shadow: 0 0 12px var(--mint);
+}
+.signal i:last-child {
+  rotate: 180deg;
+}
+.title {
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  max-height: 60px;
+}
+.title svg,
+header .primary {
+  flex-shrink: 0;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.choiceMenu,
+.accountMenu,
+dialog[open],
+.loginCard,
+aside {
+  animation: appear 0.16s ease-out;
+}
+@media (max-width: 540px) {
+  .tabs {
+    overflow-x: auto;
+  }
+  .tabs button {
+    flex-shrink: 0;
+  }
+  .brand {
+    gap: 0;
+  }
+  .auth .brand {
+    gap: 11px;
+  }
+  header .primary {
+    max-width: 43vw;
+    overflow-wrap: anywhere;
+    max-height: 60px;
+    overflow: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.modelHeader [aria-busy="true"] svg {
+  animation: spin 1s linear infinite;
+}
+.models button.access {
+  justify-content: center;
+  background: #14372d;
+  color: #8effdb;
+  border: 1px solid #2c6350;
+  margin-bottom: 0;
+}
+.models button.access:hover {
+  background: #1d493b;
+}
+aside label .choice {
+  font-weight: 500;
 }

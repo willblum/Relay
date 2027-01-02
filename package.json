@@ -13,6 +13,8 @@
   "license": "ISC",
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.2",
+    "@radix-ui/react-popover": "^1.5.1",
+    "@radix-ui/react-select": "^2.5.3",
     "@supabase/supabase-js": "2.121.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

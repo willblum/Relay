@@ -1,5 +1,7 @@
 "use client";
 import { useState, useEffect, ReactNode, FormEvent } from "react";
+import { Problem } from "./problem";
+import * as Popover from "@radix-ui/react-popover";
 import { createClient, User } from "@supabase/supabase-js";
 import { ArrowRight, LogOut, Eye, EyeOff } from "lucide-react";
 
@@ -9,35 +11,67 @@ const client = url && key ? createClient(url, key) : null;
 export function signedFetch(uid: string) {
   return async (input: string, init: RequestInit = {}) => {
     const session = (await client?.auth.getSession())?.data.session;
+    if (!session)
+      window.dispatchEvent(new CustomEvent("relay-access", { detail: 401 }));
     if (!session || session.user.id !== uid) throw Error("Sign in again");
     const headers = new Headers(init.headers);
     headers.set("Authorization", "Bearer " + session.access_token);
     const res = await fetch(input, { ...init, headers, cache: "no-store" });
-    if (res.status === 401) await client?.auth.signOut({ scope: "local" });
+    if (
+      [401, 403].includes(res.status) &&
+      (await client?.auth.getSession())?.data.session?.access_token ===
+        session.access_token
+    )
+      window.dispatchEvent(
+        new CustomEvent("relay-access", { detail: res.status }),
+      );
     return res;
   };
 }
 export function Account({ user }: { user: User }) {
-  const [open, toggle] = useState(false);
+  const [busy, lock] = useState(false);
+  const [error, warn] = useState("");
   return (
-    <>
-      <button className="user" title="Account" onClick={() => toggle(!open)}>
+    <Popover.Root>
+      <Popover.Trigger className="user" title="Account" aria-label="Account">
         {user.email?.slice(0, 2).toUpperCase()}
-      </button>
-      {open && (
-        <div className="accountMenu">
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          className="accountMenu"
+          side="top"
+          align="start"
+          sideOffset={10}
+          collisionPadding={10}
+          aria-label="Account"
+        >
           <small>Signed in as</small>
           <strong>{user.email}</strong>
-          <button onClick={() => client?.auth.signOut({ scope: "local" })}>
+          <button
+            disabled={busy}
+            onClick={async () => {
+              lock(true);
+              try {
+                const result = await client?.auth.signOut({ scope: "local" });
+                if (result?.error) throw result.error;
+              } catch {
+                warn("Could not sign out. Try again.");
+              } finally {
+                lock(false);
+              }
+            }}
+          >
             <LogOut />
-            Sign out
+            {busy ? "Signing out..." : "Sign out"}
           </button>
-        </div>
-      )}
-    </>
+          {error && <p role="alert">{error}</p>}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 export function Auth({ children }: { children: (user: User) => ReactNode }) {
+  const [issue, setIssue] = useState<401 | 403 | null>(null);
   const [user, setUser] = useState<User | null>(null),
     [loading, load] = useState(true),
     [signup, mode] = useState(false),
@@ -47,6 +81,10 @@ export function Auth({ children }: { children: (user: User) => ReactNode }) {
     [error, warn] = useState("");
   useEffect(() => {
     if (!client) return;
+    function access(event: Event) {
+      setIssue((event as CustomEvent).detail);
+    }
+    window.addEventListener("relay-access", access);
     const { data } = client.auth.onAuthStateChange((_, session) => {
       if (session) {
         mode(false);
@@ -54,10 +92,14 @@ export function Auth({ children }: { children: (user: User) => ReactNode }) {
         warn("");
         reveal(false);
       }
+      if (!session) setIssue(null);
       setUser(session?.user ?? null);
       load(false);
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      window.removeEventListener("relay-access", access);
+      data.subscription.unsubscribe();
+    };
   }, []);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -93,6 +135,26 @@ export function Auth({ children }: { children: (user: User) => ReactNode }) {
       lock(false);
     }
   }
+  if (issue && user)
+    return (
+      <Problem
+        code={issue}
+        retry={issue === 403 ? () => setIssue(null) : undefined}
+        exit={async () => {
+          try {
+            const result = await client?.auth.signOut({ scope: "local" });
+            if (result?.error) throw result.error;
+          } catch {
+            warn(
+              "Could not end the session. Check your connection and try again.",
+            );
+          } finally {
+            setUser(null);
+            setIssue(null);
+          }
+        }}
+      />
+    );
   if (user) return children(user);
   return (
     <main className="auth">
