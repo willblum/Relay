@@ -1,0 +1,6 @@
+{
+  "my_tools": {
+    "image": "my-local-stdio-server:1",
+    "args": []
+  }
+}

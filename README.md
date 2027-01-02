@@ -34,6 +34,27 @@ npm.cmd run dev
 
 Open http://127.0.0.1:3000. Run Ollama with llama3.2:3b installed, or choose Workflow task → Set all agent models → Simulation and click **Apply to all agents**.
 
+## Coding with Relay
+
+1. Start Docker Desktop and ensure the local image is available with `docker pull python:3.13-alpine`. Start the API, worker and web UI above.
+2. Choose **Workflow task → Load coding lab**. This example uses scripted developers and real files. Approve the writes, inspect the files and approve the QA checks. The first HTML version fails on purpose. Only the frontend developer receives the error. Approve the corrected file and retest.
+3. Open **Tests** for each round and **Files** to inspect the result. **ZIP** downloads this run. **Use as starter files** copies that snapshot to the draft for another iteration. Runs never modify a host repository. Starter files, tool arguments and outputs can appear in saved drafts or run history. Keep secrets out.
+4. Select live models in the developer nodes for actual AI authorship. Each agent has its own **Plugins & coding** settings. The coding lab assigns a fixed path to each developer. Relay saves the returned source after review. With a starter file, an approved read shares its contents with the model. Clear the output path for interactive tool calling with supported models.
+
+Each run starts from a fresh file map (32 text files, 16,384 characters each, 128 KiB serialized total). Use **Files** on a draft to create or edit starter files. The folder restriction limits writes only. Readers and Python tests have access to the entire shared project. A separate subworkflow has its own workspace. Copied agents lose tool grants.
+
+For automated QA, connect one or two developers directly and exclusively to a Tests node, choose **Test workspace files**, and assign the developer responsible for each suite. Write Python standard-library assertions using paths such as `open('frontend/index.html').read()` or imports such as `from backend.app import save`. Each suite receives a fresh snapshot on an in-memory filesystem. Docker disables networking, drops capabilities, runs as a non-root user and limits CPU, memory, processes, output and time. No host directory or Docker socket is mounted. Test-side changes are discarded. Review code and generated archives before using them. This runner does not install packages or execute Node or browser tests.
+
+## MCP plugins
+
+**Plugins** in the sidebar selects an agent and its individual tools. Try the bundled **inspector → inspect_source** with a live tool-capable model. Ask it to count lines and TODOs in supplied source. Tool output returns to the model after approval. The inspector receives only the arguments shown for review.
+
+To register a server, install a trusted local Docker image that starts a newline-delimited MCP stdio server. Copy `mcp.example.json` to `mcp.local.json` in the project root. Set a unique lowercase server key, the local image and any non-secret arguments after the entry point. Prefer immutable image digests. Select **Refresh plugins** and enable specific tools. The server registry is shared by local accounts. Grants are stored per workflow node. Do not put private data or credentials in plugin images or arguments.
+
+Relay implements the MCP initialization, tool discovery and tool call subset over Docker stdio. The API discovers tools. The worker rediscovers them, validates arguments, asks for approval and checks the tool definition again before calling. A fresh container runs each request with no network, host files or inherited project credentials. Up to 12 plugin tools per agent, 8 total calls per coding or plugin-enabled agent attempt. Use self-contained object input schemas without references and text or structured results. Remote HTTP servers, long-lived sessions, prompts and resources are outside this implementation.
+
+Run the Docker checks with `$env:TEST_LOCAL=1` followed by `.\.venv\Scripts\python.exe -m unittest test_coding`. Set `TEST_CODING_OLLAMA=1` to include live local generation.
+
 ## Automations
 
 Open **Workflow task → Load routing example**, then **Run workflow**. Inspect the branches in Activity. Select **Review approval** and approve or stop. Remove the word urgent from the task to try the other path.

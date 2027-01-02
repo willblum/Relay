@@ -22,6 +22,14 @@ export function TestSettings({ w, node, patch }: any) {
         assertion sends its message back to the selected developer.
       </p>
       <label>
+        <input
+          type="checkbox"
+          checked={!!d.fileTests}
+          onChange={(e) => patch({ fileTests: e.target.checked })}
+        />{" "}
+        Test workspace files
+      </label>
+      <label>
         Maximum correction rounds
         <Choice
           value={d.maxFixes ?? 2}
@@ -60,12 +68,19 @@ export function TestSettings({ w, node, patch }: any) {
           )}
         </div>
       ))}
-      <small>
-        Use frontend and backend as strings containing the latest outputs.
-        Unassigned inputs are empty strings. Each round requires approval and
-        runs in Docker, even with simulated developers. Only passing results
-        continue downstream.
-      </small>
+      {d.fileTests ? (
+        <small>
+          Use relative paths and imports from the project root. Each suite gets
+          a fresh copy in Docker. Failures return to the assigned developer.
+        </small>
+      ) : (
+        <small>
+          Use frontend and backend as strings containing the latest outputs.
+          Unassigned inputs are empty strings. Each round requires approval and
+          runs in Docker, even with simulated developers. Only passing results
+          continue downstream.
+        </small>
+      )}
     </>
   );
 }

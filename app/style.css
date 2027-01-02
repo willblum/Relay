@@ -294,12 +294,10 @@ i {
 section {
   border-top: 1px solid var(--line);
 }
-.expanded {
-  height: clamp(150px, 22vh, 260px);
-}
+
 .tabs {
   padding: 0 20px;
-  gap: 21px;
+  gap: clamp(6px, 1.3vw, 20px);
   border-bottom: 1px solid var(--line);
   height: 53px;
 }
@@ -1090,4 +1088,223 @@ aside button.entry {
 }
 #workflow-nodes {
   scroll-margin-top: 70px;
+}
+
+.dock {
+  position: relative;
+  flex: none;
+  background: #070f0c;
+  min-height: 54px;
+  z-index: 4;
+}
+.grip {
+  position: absolute;
+  top: -7px;
+  left: 0;
+  width: 100%;
+  height: 14px;
+  cursor: ns-resize;
+  touch-action: none;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  user-select: none;
+}
+.grip:after {
+  content: "";
+  width: 55px;
+  height: 4px;
+  background: #456559;
+  border-radius: 4px;
+  transition:
+    background 0.15s,
+    width 0.15s;
+}
+.grip:hover:after,
+.grip:focus-visible:after,
+.grip:active:after {
+  background: var(--mint);
+  width: 85px;
+}
+.grip:focus-visible {
+  outline: none;
+}
+.dock .tabs {
+  gap: clamp(4px, 1vw, 18px);
+}
+.dock .tabs button {
+  flex-shrink: 0;
+}
+.dock .logs {
+  overscroll-behavior: contain;
+  scrollbar-color: #36594d transparent;
+}
+.answer {
+  max-width: 920px;
+  margin: auto;
+  padding: 16px 0 22px;
+  border-bottom: 1px solid var(--line);
+}
+.answerHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--mint);
+}
+.answerHead strong {
+  overflow-wrap: anywhere;
+}
+.answerHead time,
+.answerHead button {
+  font-size: 12px;
+  color: #96b4a9;
+}
+.answerHead button {
+  margin-left: auto;
+  padding: 5px 8px;
+}
+.prose {
+  color: #d6e8e0;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.prose p {
+  display: block;
+  color: inherit;
+  white-space: normal;
+  font: inherit;
+  margin: 10px 0;
+}
+.prose :is(h1, h2, h3, h4, h5, h6) {
+  display: block;
+  font-size: 1.15em;
+  margin: 1em 0 0.5em;
+  color: white;
+}
+.prose :is(ul, ol) {
+  padding-left: 22px;
+}
+.prose li::marker,
+.prose a {
+  color: var(--mint);
+}
+.prose pre,
+.prose code {
+  background: #11251d;
+  border-radius: 6px;
+  padding: 2px 5px;
+}
+.prose pre {
+  padding: 14px;
+  overflow: auto;
+}
+.prose pre code {
+  padding: 0;
+}
+.prose blockquote {
+  border-left: 2px solid #45cfa4;
+  margin-left: 0;
+  padding-left: 14px;
+}
+.fold {
+  border-block-start: 1px solid var(--line);
+  padding: 12px 0;
+}
+.fold summary {
+  cursor: pointer;
+  color: #c8e2d8;
+  font-size: 14px;
+  font-weight: 550;
+}
+.fold summary::marker {
+  color: var(--mint);
+}
+.fold[open] summary {
+  margin-bottom: 13px;
+}
+@media (max-width: 540px) {
+  .dock .tabs {
+    gap: 2px;
+    padding: 0 3px;
+  }
+  .dock .tabs button {
+    padding: 0 3px;
+  }
+  .dock .tabs button:first-child svg {
+    display: none;
+  }
+  .dock .logs {
+    padding: 2px 12px;
+  }
+  .dock .tabs button[title] {
+    position: sticky;
+    right: 0;
+    background: #09130f;
+  }
+  .dock .tabs button[title="Maximize console"],
+  .dock .tabs button[title="Restore console"] {
+    right: 23px;
+  }
+}
+
+.canvas[inert] {
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.files {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 10px 0;
+  gap: 8px;
+}
+.fileBar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.fileBar .choice,
+.fileBar input:not([type="checkbox"]) {
+  margin: 0;
+  max-width: 245px;
+  padding: 6px 10px;
+}
+.fileBar button,
+.models .access[aria-pressed="true"] {
+  background: #14372d;
+  color: var(--mint);
+}
+.files textarea {
+  flex: 1;
+  min-height: 100px;
+  font:
+    13px/1.6 Consolas,
+    monospace;
+  white-space: pre;
+  resize: none;
+}
+.models .access[aria-pressed="false"] {
+  background: transparent;
+  color: #b1c9c0;
+}
+.models .access[aria-pressed] {
+  overflow-wrap: anywhere;
+  justify-content: flex-start;
+  margin: 8px 0;
+}
+.models .access svg {
+  flex-shrink: 0;
+}
+nav {
+  overflow-y: auto;
+}
+@media (max-width: 540px) {
+  .dock .tabs button {
+    font-size: 10px;
+    padding: 0 2px;
+  }
 }

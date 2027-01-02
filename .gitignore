@@ -10,3 +10,4 @@ check.png
 next-env.d.ts
 supabase/.temp/
 !.env.providers.example
+mcp.local.json

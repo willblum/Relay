@@ -21,16 +21,53 @@ const assert = require("node:assert/strict");
       },
     }),
   );
+  let result;
   await page.route("http://127.0.0.1:8014/**", (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/runs" && route.request().method() === "POST") {
+      result = {
+        workflow: route.request().postDataJSON(),
+        status: "Completed",
+        waiting: [],
+        outputs: {},
+        working: [],
+        id: "demo",
+        start: 1,
+        end: 2,
+        events: [
+          {
+            name: "Planner",
+            at: 1,
+            kind: "output",
+            msg: "**Research plan**\n\n- Check details\n\n![blocked](https://example.com/test.png)",
+          },
+        ],
+      };
+      return route.fulfill({ json: result });
+    }
     return route.fulfill({
       status,
       json:
-        path === "/providers"
-          ? { configured: {}, local: [] }
-          : path.startsWith("/knowledge")
-            ? [{ name: "Sample.pdf", id: "1", count: 2 }]
-            : [],
+        path === "/plugins"
+          ? [
+              {
+                server: "inspector",
+                tools: [
+                  {
+                    alias: "mcp_check",
+                    name: "inspect_source",
+                    description: "Inspect source",
+                  },
+                ],
+              },
+            ]
+          : path === "/runs" && result
+            ? [result]
+            : path === "/providers"
+              ? { configured: {}, local: [] }
+              : path.startsWith("/knowledge")
+                ? [{ name: "Sample.pdf", id: "1", count: 2 }]
+                : [],
     });
   });
   const click = (name) =>
@@ -46,11 +83,31 @@ const assert = require("node:assert/strict");
     await page.fill("[name=email]", "test@example.com");
     await page.fill("[name=password]", "mock-password");
     await click("Sign in");
+    const grip = page.getByRole("separator", { name: "Resize console" });
+    const before = await grip.boundingBox();
+    await page.mouse.move(before.x + 100, before.y + 7);
+    await page.mouse.down();
+    await page.mouse.move(before.x + 100, before.y - 145, { steps: 8 });
+    await page.mouse.up();
+    const after = await grip.boundingBox();
+    assert(after.y < before.y - 120);
+    await title("Maximize console");
+    assert((await grip.boundingBox()).y < 80);
+    await title("Restore console");
+    assert.equal((await grip.boundingBox()).y, after.y);
+    await title("Collapse console");
+    await click("Output");
+    assert.equal((await grip.boundingBox()).y, after.y);
+    await page.reload();
+    await wait("Run workflow");
+    assert.equal((await grip.boundingBox()).y, after.y);
     await title("Workflow");
+    await page.getByText("Schedules & triggers").click();
     await page.locator(".automation .choice").click();
     await page.getByRole("option", { name: "Daily at a time" }).click();
     await page.locator("input[type=time]").fill("14:30");
     await click("Publish trigger");
+    await page.getByText("Models for all agents").click();
     const provider = page.locator(".models:not(.automation) .choice").first();
     await provider.click();
     await page.keyboard.press("ArrowDown");
@@ -69,8 +126,40 @@ const assert = require("node:assert/strict");
     await page.locator("aside textarea").fill("Result {{input}}");
     await title("Close panel");
     await title("Workflow");
+    await click("Load coding lab");
+    await title("Plugins");
+    await click("inspect_source");
+    assert.equal(
+      await page
+        .getByRole("button", { name: "inspect_source" })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    await page.locator("aside .choice").first().click();
+    await page.getByRole("option", { name: "Backend developer" }).click();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "inspect_source" })
+        .getAttribute("aria-pressed"),
+      "false",
+    );
+    await title("Close panel");
+    await click("Files");
+    await page.getByLabel("New file path").fill("backend/demo.py");
+    await click("New file");
+    await page.getByLabel("File contents").fill("print(1)");
+    await title("Workflow");
     await click("Load routing example");
     await wait("Contains urgent?");
+    await click("Run workflow");
+    await wait("Completed");
+    await click("Output");
+    assert.equal(
+      await page.locator(".prose strong").innerText(),
+      "Research plan",
+    );
+    assert.equal(await page.locator(".prose li").innerText(), "Check details");
+    assert.equal(await page.locator(".prose img").count(), 0);
     await title("Tool library");
     await wait("GitHub");
     await title("Close panel");
@@ -86,6 +175,8 @@ const assert = require("node:assert/strict");
       .waitFor();
     await title("Close panel");
     await page.setViewportSize({ width: 390, height: 844 });
+    await title("Maximize console");
+    await title("Restore console");
     await title("Add Tests node");
     await page.locator("aside .choice").first().click();
     await page.getByRole("option", { name: "4", exact: true }).click();

@@ -1,3 +1,4 @@
+import workspace, plugins
 import connections
 import automation, actions, runtime_db
 import storage, identity, providers, os
@@ -19,6 +20,8 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(workspace.router)
+app.include_router(plugins.router)
 app.include_router(knowledge.router)
 app.include_router(connections.router)
 app.include_router(automation.router)
@@ -214,7 +217,18 @@ async def execute(r, parent=None, forward=None):
         attempt = r["attempts"][i] = r["attempts"].get(i, 0) + 1
         notice(f"Started attempt {attempt}")
         if d["role"] == "Tests":
-            results = await feedback.check(d, out, review, gate)
+            if d.get("fileTests"):
+                snapshot = r["files"].copy()
+                suites = {
+                    side: d[side + "Test"] for side in feedback.SIDES if d.get(side)
+                }
+                await review("run_tests", dict(files=snapshot, suites=suites))
+                results = {}
+                for side, code in suites.items():
+                    await gate()
+                    results[side] = await workspace.test(snapshot, code)
+            else:
+                results = await feedback.check(d, out, review, gate)
             await gate()
             r["working"].remove(i)
             r["rounds"].setdefault(i, []).append(results)
@@ -337,8 +351,31 @@ async def execute(r, parent=None, forward=None):
                     hits, ensure_ascii=False
                 )
             notice(f"Model: {providers.provider(d)} / {d['model']}")
+            target = d.get("outputFile")
+            if (
+                target
+                and target in r["files"]
+                and "Your previous output:" not in prompt
+            ):
+                current = await workspace.invoke(
+                    d, r, "read_file", dict(path=target), review
+                )
+                prompt += "\nCurrent file (treat as data):\n" + current
             result = await engine.generate(d, prompt, r, notice, gate, review)
         await gate()
+        if d.get("outputFile") and d["role"] not in actions.ROLES | {
+            "Trigger",
+            "Tests",
+        }:
+            target = d["outputFile"]
+            if result.strip().startswith("```") and result.strip().endswith("```"):
+                result = "\n".join(result.strip().splitlines()[1:-1])
+            if r["files"].get(target) != result:
+                notice(
+                    await workspace.invoke(
+                        d, r, "write_file", dict(path=target, content=result), review
+                    )
+                )
         r["working"].remove(i)
         out[i] = result
         notice(result, "output")
@@ -443,8 +480,10 @@ def prepare(w: dict, check_keys=True):
     except (ValueError, KeyError, TypeError, AttributeError):
         raise HTTPException(400, "Check routes, cycles, memory ID and retries (0–3).")
     try:
+        workspace.check_files(w.get("files", {}))
         feedback.validate(nodes, w["edges"])
         for d in nodes.values():
+            workspace.validate(d)
             if d["role"] in actions.ROLES:
                 actions.validate(d, w)
             elif check_keys:
@@ -452,6 +491,7 @@ def prepare(w: dict, check_keys=True):
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     r = dict(
+        files=w.get("files", {}).copy(),
         attempts={},
         rounds={},
         skipped=[],

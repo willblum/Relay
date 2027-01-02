@@ -11,9 +11,11 @@ const { chromium } = require("playwright");
     await p.screenshot({ path: "check.png" });
     if (process.argv[2]) {
       await p.getByText("Planner", { exact: true }).first().click();
+      await p.getByText("Memory and permissions").click();
       await p.getByRole("checkbox").last().check();
       await p.locator("aside h3 button").click();
       await p.getByText("Workflow task", { exact: true }).first().click();
+      await p.getByText("Models for all agents").click();
       await p.locator(".models:not(.automation) .choice").first().click();
       await p.getByRole("option", { name: "Simulation" }).click();
       await p.getByText("Apply to all agents").click();

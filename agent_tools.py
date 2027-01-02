@@ -86,9 +86,8 @@ async def search(query):
     return json.dumps(results, ensure_ascii=False)
 
 
-async def sandbox(code):
-    name = "relay-" + uuid.uuid4().hex
-    proc = await asyncio.create_subprocess_exec(
+def container(name):
+    return [
         "docker",
         "run",
         "--rm",
@@ -106,6 +105,30 @@ async def sandbox(code):
         "--pids-limit=12",
         "--log-driver=none",
         "-i",
+        "--tmpfs=/workspace:rw,noexec,nosuid,nodev,size=8m,mode=1777",
+        "--workdir=/workspace",
+    ]
+
+
+async def cleanup(proc, name):
+    cleanup = await asyncio.create_subprocess_exec(
+        "docker",
+        "rm",
+        "-f",
+        name,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    await asyncio.wait_for(cleanup.wait(), 10)
+    if proc.returncode is None:
+        proc.kill()
+    await proc.wait()
+
+
+async def sandbox(code):
+    name = "relay-" + uuid.uuid4().hex
+    proc = await asyncio.create_subprocess_exec(
+        *container(name),
         "python:3.13-alpine",
         "timeout",
         "-s",
@@ -131,21 +154,11 @@ async def sandbox(code):
             status = await proc.wait()
             text = buf.decode(errors="replace")
             if status:
-                raise ValueError("Sandbox failed: " + text[:500])
+                raise ValueError("Sandbox failed: " + text[-1000:])
             return text or "(no output)"
     finally:
         if proc.returncode is None:
-            cleanup = await asyncio.create_subprocess_exec(
-                "docker",
-                "rm",
-                "-f",
-                name,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-            await asyncio.wait_for(cleanup.wait(), 10)
-            if proc.returncode is None:
-                proc.kill()
+            await cleanup(proc, name)
 
 
 async def invoke(d, name, args):

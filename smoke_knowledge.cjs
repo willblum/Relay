@@ -14,6 +14,7 @@ const assert = require("node:assert/strict");
       .fill(
         "How many days of volunteer leave do employees receive at Fernbank?",
       );
+    await p.getByText("Models for all agents").click();
     await p.locator(".models:not(.automation) .choice").first().click();
     await p.getByRole("option", { name: "Simulation" }).click();
     await p.getByText("Apply to all agents").click();

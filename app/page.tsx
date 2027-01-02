@@ -1,4 +1,7 @@
 "use client";
+import { PluginPanel, Files, reviews } from "./coding";
+import { Puzzle, FileCode2 } from "lucide-react";
+import { Output, useConsoleSize } from "./console";
 import { Automation, ActionSettings, actions, isAgent } from "./automation";
 import { Choice } from "./choice";
 import { Problem } from "./problem";
@@ -35,7 +38,6 @@ import {
   Ellipsis,
   Zap,
   Activity,
-  Coins,
   Timer,
   X,
   Trash2,
@@ -49,7 +51,7 @@ import {
 
 import { checks, TestSettings, Reports } from "./feedback";
 import { FlaskConical } from "lucide-react";
-import { Models, label as modelLabel, providerOf } from "./models";
+import { Models, label as modelLabel } from "./models";
 const local = "llama3.2:3b";
 const roles: any = {
   Manager: [
@@ -301,6 +303,32 @@ function example() {
     ].map(([source, target]) => ({ source, target, id: source + target })),
   };
 }
+function codingExample() {
+  const w: any = example();
+  w.name = "Save form · Coding lab";
+  w.task =
+    "Build an HTML Save button and a Python save() function returning a dictionary with saved set to True. Return just the requested file.";
+  Object.assign(w.nodes[1].data, {
+    workspace: "write",
+    folder: "frontend",
+    outputFile: "frontend/index.html",
+  });
+  Object.assign(w.nodes[2].data, {
+    workspace: "write",
+    folder: "backend",
+    outputFile: "backend/app.py",
+    instructions: "Implement save() in Python. Return just Python code.",
+    demoOutputs: ["def save():\n    return {'saved': True}"],
+  });
+  Object.assign(w.nodes[3].data, {
+    fileTests: true,
+    frontendTest:
+      "from pathlib import Path\nhtml = Path('frontend/index.html').read_text()\nassert '<button' in html and 'Save' in html, 'Use a real Save button'",
+    backendTest:
+      "from backend.app import save\nassert save() == {'saved': True}, 'Return saved as True'",
+  });
+  return w;
+}
 const seed = {
   name: "Market research",
   task: "Assess the market for an AI meeting assistant for small businesses. Identify opportunities, risks, and a practical launch recommendation.",
@@ -396,6 +424,8 @@ function Studio({ user }: { user: User }) {
     [online, connect] = useState(false),
     [error, warn] = useState(""),
     [ready, init] = useState(false);
+  const dock = useConsoleSize(open, expand);
+  const [pluginAgent, setPluginAgent] = useState("");
   const [sync, setSync] = useState("Waiting for sync");
   const [drafts, setDrafts] = useState<any[]>([]);
   const queue = useRef(Promise.resolve());
@@ -569,6 +599,10 @@ function Studio({ user }: { user: User }) {
             ? {
                 data: {
                   ...template,
+                  plugins: [],
+                  workspace: "off",
+                  outputFile: "",
+                  folder: "",
                   documents: [],
                   shared: false,
                   remember: false,
@@ -625,6 +659,9 @@ function Studio({ user }: { user: User }) {
     status = active?.status || "Idle";
   const canvasRun =
     active?.workflow.memoryId === w.memoryId ? active : undefined;
+  const visibleEvents = events.filter(
+    (e: any) => tab === "Activity" || e.kind === "output",
+  );
   const nodes = w.nodes.map((n: any) => ({
     ...n,
     data: {
@@ -668,25 +705,47 @@ function Studio({ user }: { user: User }) {
             }
           </h3>
           <p>
-            {pending.name === "approval"
-              ? "Review this input before releasing it to the next step."
-              : pending.name === "https_get"
-                ? "Send a GET request to this address?"
-                : pending.name === "record"
-                  ? "Replace this workflow record?"
-                  : pending.name === "subworkflow"
-                    ? "Run this saved workflow with the following configuration?"
-                    : pending.name === "tests"
-                      ? "Run these Python checks in isolated Docker containers against the displayed outputs. Only approve trusted checks."
-                      : pending.name === "web_search"
-                        ? "This query will be sent to Bing. Check for private information."
-                        : pending.name !== "python"
-                          ? "Read from " +
-                            toolNames[pending.name] +
-                            ". The arguments below go to this service. Results enter the model context and may appear in saved outputs."
-                          : "Run this Python code in a temporary Docker container with networking disabled."}
+            {reviews[pending.name]
+              ? reviews[pending.name]
+              : pending.name === "approval"
+                ? "Review this input before releasing it to the next step."
+                : pending.name === "https_get"
+                  ? "Send a GET request to this address?"
+                  : pending.name === "record"
+                    ? "Replace this workflow record?"
+                    : pending.name === "subworkflow"
+                      ? "Run this saved workflow with the following configuration?"
+                      : pending.name === "tests"
+                        ? "Run these Python checks in isolated Docker containers against the displayed outputs. Only approve trusted checks."
+                        : pending.name === "web_search"
+                          ? "This query will be sent to Bing. Check for private information."
+                          : pending.name !== "python"
+                            ? "Read from " +
+                              toolNames[pending.name] +
+                              ". The arguments below go to this service. Results enter the model context and may appear in saved outputs."
+                            : "Run this Python code in a temporary Docker container with networking disabled."}
           </p>
-          {pending.name === "tests" ? (
+          {reviews[pending.name] ? (
+            Object.entries(pending.args).map(([k, v]: any) => (
+              <div key={k}>
+                <b>{k}</b>
+                {typeof v === "object" && v !== null ? (
+                  Object.entries(v).map(([key, text]: any) => (
+                    <div key={key}>
+                      <small>{key}</small>
+                      <pre>
+                        {typeof text === "string"
+                          ? text
+                          : JSON.stringify(text, null, 2)}
+                      </pre>
+                    </div>
+                  ))
+                ) : (
+                  <pre>{String(v)}</pre>
+                )}
+              </div>
+            ))
+          ) : pending.name === "tests" ? (
             Object.entries(pending.args.suites).map(([side, code]: any) => (
               <div key={side}>
                 <b>{side} test</b>
@@ -803,6 +862,7 @@ function Studio({ user }: { user: User }) {
             ["Agents", LayoutGrid],
             ["Documents", BookOpen],
             ["Tool library", Blocks],
+            ["Plugins", Puzzle],
             ["History", History],
             ["Workflow", Settings2],
             ["Help", CircleHelp],
@@ -812,9 +872,10 @@ function Studio({ user }: { user: User }) {
               title={label}
               className={(panel || "Canvas") === label ? "on" : ""}
               aria-pressed={(panel || "Canvas") === label}
-              onClick={() =>
-                show(label === "Canvas" || label === panel ? "" : label)
-              }
+              onClick={() => {
+                if (label === "Plugins") setPluginAgent("");
+                show(label === "Canvas" || label === panel ? "" : label);
+              }}
             >
               <Icon />
             </button>
@@ -822,7 +883,7 @@ function Studio({ user }: { user: User }) {
           <Account user={user} />
         </nav>
         <article>
-          <div className="canvas" ref={area}>
+          <div className="canvas" ref={area} inert={dock.full}>
             {ready && (
               <ReactFlow
                 nodes={nodes}
@@ -900,21 +961,24 @@ function Studio({ user }: { user: User }) {
               Workflow task
             </button>
           </div>
-          <section className={open ? "expanded" : ""}>
+          <section className="dock" style={dock.style} aria-label="Run console">
+            {dock.grip}
             <div className="tabs">
-              {["Activity", "Tasks", "Tests", "Output", "Usage"].map((s, i) => (
-                <button
-                  className={s === tab ? "tab" : ""}
-                  key={s}
-                  onClick={() => {
-                    switchTab(s);
-                    expand(true);
-                  }}
-                >
-                  {i === 0 && <Activity />}
-                  {s}
-                </button>
-              ))}
+              {["Activity", "Tasks", "Tests", "Output", "Files", "Usage"].map(
+                (s, i) => (
+                  <button
+                    className={s === tab ? "tab" : ""}
+                    key={s}
+                    onClick={() => {
+                      switchTab(s);
+                      expand(true);
+                    }}
+                  >
+                    {i === 0 && <Activity />}
+                    {s}
+                  </button>
+                ),
+              )}
               <div className="grow" />
               <span className="status">
                 <i />
@@ -930,25 +994,20 @@ function Studio({ user }: { user: User }) {
                   : 0}
                 s
               </span>
-              <span>
-                <Coins />
-                {active?.tokens || 0} tokens
-              </span>
-              <span title="Cloud charges are tracked by the provider">
-                {(active?.workflow ?? w).nodes.some(
-                  (n: any) =>
-                    isAgent(n.data.role) &&
-                    !["ollama", "simulation"].includes(providerOf(n.data)),
-                )
-                  ? "Cloud billing"
-                  : "$0.00"}
-              </span>
-              <button title="Toggle console" onClick={() => expand(!open)}>
+              {dock.button}
+              <button
+                title={open ? "Collapse console" : "Open console"}
+                aria-expanded={open}
+                onClick={() => {
+                  dock.restore();
+                  expand(!open);
+                }}
+              >
                 {open ? <ChevronDown /> : <ChevronUp />}
               </button>
             </div>
             {open && (
-              <div className="logs">
+              <div className="logs" key={tab + (active?.id || "")}>
                 {active?.source && (
                   <p>
                     <b>{active.workflow.name}</b> Triggered by {active.source} ·{" "}
@@ -956,7 +1015,15 @@ function Studio({ user }: { user: User }) {
                   </p>
                 )}
                 {error && <p onClick={() => warn("")}>{error} ×</p>}
-                {tab === "Usage" ? (
+                {tab === "Usage" && (
+                  <p>
+                    <b>{active?.tokens || 0} tokens</b>Check your provider for
+                    cloud charges.
+                  </p>
+                )}
+                {tab === "Files" ? (
+                  <Files uid={user.id} run={active} {...{ w, edit, live }} />
+                ) : tab === "Usage" ? (
                   Object.keys(active?.usage || {}).length ? (
                     Object.entries(active.usage).map(([model, v]: any) => (
                       <p key={model}>
@@ -996,19 +1063,25 @@ function Studio({ user }: { user: User }) {
                         : n.data.instructions || w.task}
                     </p>
                   ))
-                ) : events.length ? (
-                  [...events]
-                    .reverse()
-                    .filter((e) => tab === "Activity" || e.kind === "output")
-                    .map((e, i) => (
-                      <p key={i}>
+                ) : visibleEvents.length ? (
+                  [...visibleEvents].reverse().map((e, i) =>
+                    tab === "Output" ? (
+                      <Output
+                        key={visibleEvents.length - i}
+                        name={e.name}
+                        time={e.at}
+                        text={e.msg}
+                      />
+                    ) : (
+                      <p key={visibleEvents.length - i}>
                         <time>
                           {new Date(e.at).toLocaleTimeString("en-GB")}
                         </time>
                         <b>{e.name}</b>
                         {e.msg}
                       </p>
-                    ))
+                    ),
+                  )
                 ) : (
                   <p>
                     <Terminal />
@@ -1038,7 +1111,15 @@ function Studio({ user }: { user: User }) {
               <X />
             </button>
           </h3>
-          {["Documents", "Tool library"].includes(panel) ? (
+          {panel === "Plugins" ? (
+            <PluginPanel
+              uid={user.id}
+              initial={pluginAgent}
+              w={w}
+              edit={edit}
+              live={live || sending}
+            />
+          ) : ["Documents", "Tool library"].includes(panel) ? (
             <Library
               uid={user.id}
               key={panel + w.memoryId}
@@ -1251,6 +1332,16 @@ function Studio({ user }: { user: User }) {
                           </label>
                         )}
                         <Models uid={user.id} data={d} patch={patch} />
+                        <button
+                          className="access"
+                          onClick={() => {
+                            setPluginAgent(node.id);
+                            show("Plugins");
+                          }}
+                        >
+                          <Puzzle />
+                          Plugins & coding · {d.plugins?.length || 0} tools
+                        </button>
                         <label>
                           Retries on temporary model or search errors
                           <Choice
@@ -1278,24 +1369,29 @@ function Studio({ user }: { user: User }) {
                           {Object.keys(toolNames).filter((k) => d[k]).length}{" "}
                           enabled
                         </button>
-                        <h4>Memory and permissions</h4>
-                        {Object.entries({
-                          shared: "Share memory within this run",
-                          remember: "Remember last 3 outputs in PostgreSQL",
-                          web_search: "Web search via Bing · review each query",
-                          python: "Docker Python · review each script",
-                          clock: "Allow local clock access",
-                          approval: "Require approval before running",
-                        }).map(([k, v]) => (
-                          <label key={k}>
-                            <input
-                              type="checkbox"
-                              checked={!!d[k]}
-                              onChange={(e) => patch({ [k]: e.target.checked })}
-                            />
-                            {v}
-                          </label>
-                        ))}
+                        <details className="fold">
+                          <summary>Memory and permissions</summary>
+                          {Object.entries({
+                            shared: "Share memory within this run",
+                            remember: "Remember last 3 outputs in PostgreSQL",
+                            web_search:
+                              "Web search via Bing · review each query",
+                            python: "Docker Python · review each script",
+                            clock: "Allow local clock access",
+                            approval: "Require approval before running",
+                          }).map(([k, v]) => (
+                            <label key={k}>
+                              <input
+                                type="checkbox"
+                                checked={!!d[k]}
+                                onChange={(e) =>
+                                  patch({ [k]: e.target.checked })
+                                }
+                              />
+                              {v}
+                            </label>
+                          ))}
+                        </details>
                       </>
                     )
                   )}
@@ -1334,20 +1430,37 @@ function Studio({ user }: { user: User }) {
                       onChange={(e) => edit({ task: e.target.value })}
                     />
                   </label>
-                  <Automation key={w.memoryId} w={w} uid={user.id} />
-                  <Models
-                    all
-                    uid={user.id}
-                    patch={(change) =>
-                      edit({
-                        nodes: w.nodes.map((n: any) =>
-                          !isAgent(n.data.role)
-                            ? n
-                            : { ...n, data: { ...n.data, ...change } },
-                        ),
-                      })
-                    }
-                  />
+                  <button
+                    className="access"
+                    onClick={() => load(codingExample())}
+                  >
+                    <FileCode2 />
+                    Load coding lab
+                  </button>
+                  <small>
+                    Two simulated developers, real files and Docker tests.
+                    Switch to live models for AI coding.
+                  </small>
+                  <details className="fold">
+                    <summary>Schedules & triggers</summary>
+                    <Automation key={w.memoryId} w={w} uid={user.id} />
+                  </details>
+                  <details className="fold">
+                    <summary>Models for all agents</summary>
+                    <Models
+                      all
+                      uid={user.id}
+                      patch={(change) =>
+                        edit({
+                          nodes: w.nodes.map((n: any) =>
+                            !isAgent(n.data.role)
+                              ? n
+                              : { ...n, data: { ...n.data, ...change } },
+                          ),
+                        })
+                      }
+                    />
+                  </details>
                   <button
                     onClick={() =>
                       load({
