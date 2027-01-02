@@ -7,19 +7,21 @@ const assert = require("node:assert/strict");
     p.setDefaultTimeout(15000);
     p.on("pageerror", (e) => console.error(e.message));
     await p.goto("http://127.0.0.1:3000");
-    await p.locator(".card").first().waitFor();
-    await p.evaluate(() => {
-      const w = JSON.parse(localStorage.relay);
-      w.nodes = w.nodes.slice(0, 2);
-      w.edges = w.edges.slice(0, 1);
-      w.task =
-        "How many days of volunteer leave do employees receive at Fernbank?";
-      w.name = "Knowledge check";
-      w.nodes[1].data.instructions =
-        "Answer the question using the document. Cite the source.";
-      localStorage.relay = JSON.stringify(w);
-    });
-    await p.reload();
+    await require("./smoke_login.cjs")(p);
+    await p.getByText("Workflow task", { exact: true }).click();
+    await p
+      .locator("aside textarea")
+      .fill(
+        "How many days of volunteer leave do employees receive at Fernbank?",
+      );
+    await p.locator("aside select").selectOption("Simulation");
+    await p.locator("aside h3 button").click();
+    await p.getByText("Planner", { exact: true }).click();
+    await p.locator('input[list="models"]').fill("llama3.2:3b");
+    await p
+      .locator("aside textarea")
+      .fill("Answer the question using the document. Cite the source.");
+    await p.locator("aside h3 button").click();
     const open = (name) => p.getByTitle(name, { exact: true }).click();
     await open("Tool library");
     const github = p.locator(".library section").filter({ hasText: "GitHub" });
@@ -28,15 +30,13 @@ const assert = require("node:assert/strict");
     assert.equal(await toggle.getAttribute("aria-pressed"), "true");
     await toggle.click();
     await open("Documents");
-    await p
-      .locator("input[type=file]")
-      .setInputFiles({
-        name: "Handbook.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from(
-          "Fernbank employees receive exactly 17 days of paid volunteer leave per year.",
-        ),
-      });
+    await p.locator("input[type=file]").setInputFiles({
+      name: "Handbook.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(
+        "Fernbank employees receive exactly 17 days of paid volunteer leave per year.",
+      ),
+    });
     await p
       .locator(".library section")
       .getByRole("button", { name: "Planner" })

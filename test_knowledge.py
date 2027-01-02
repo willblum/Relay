@@ -55,9 +55,13 @@ class Documents(unittest.TestCase):
         self.assertGreater(len(knowledge.extract("test.md", b"policy " * 200)), 1)
 
     @unittest.skipUnless(
-        os.getenv("TEST_LOCAL"), "requires PostgreSQL and Ollama all-minilm"
+        os.getenv("RELAY_TEST_USER_ID"), "requires PostgreSQL and Ollama all-minilm"
     )
     def test_scope(self):
+        import identity
+
+        token = identity.owner.set(uuid.UUID(os.environ["RELAY_TEST_USER_ID"]))
+        self.addCleanup(identity.owner.reset, token)
         workflow = uuid.uuid4()
         doc = knowledge.upload(
             workflow,

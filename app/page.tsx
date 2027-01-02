@@ -278,7 +278,8 @@ const seed = {
 };
 import { Library, toolNames } from "./library";
 import { Blocks, BookOpen } from "lucide-react";
-const api = "http://127.0.0.1:8012/runs";
+const api = "http://127.0.0.1:8014/runs";
+const draftApi = "http://127.0.0.1:8014/drafts";
 function Zoom() {
   const f = useReactFlow(),
     { zoom } = useViewport();
@@ -301,14 +302,21 @@ function Zoom() {
     </div>
   );
 }
+import { Auth, Account, signedFetch } from "./auth";
+import type { User } from "@supabase/supabase-js";
 export default function Page() {
   return (
-    <ReactFlowProvider>
-      <Studio />
-    </ReactFlowProvider>
+    <Auth>
+      {(user) => (
+        <ReactFlowProvider key={user.id}>
+          <Studio user={user} />
+        </ReactFlowProvider>
+      )}
+    </Auth>
   );
 }
-function Studio() {
+function Studio({ user }: { user: User }) {
+  const apiFetch = signedFetch(user.id);
   const [w, set] = useState<any>(seed),
     [panel, show] = useState(""),
     [runs, history] = useState<any[]>([]),
@@ -319,6 +327,9 @@ function Studio() {
     [online, connect] = useState(false),
     [error, warn] = useState(""),
     [ready, init] = useState(false);
+  const [sync, setSync] = useState("Waiting for sync");
+  const [drafts, setDrafts] = useState<any[]>([]);
+  const queue = useRef(Promise.resolve());
   const past = useRef<any[]>([]),
     future = useRef<any[]>([]),
     f = useReactFlow(),
@@ -352,7 +363,9 @@ function Studio() {
   async function refresh() {
     const version = ++requestVersion.current;
     try {
-      const data = await (await fetch(api)).json();
+      const response = await apiFetch(api);
+      if (!response.ok) throw Error();
+      const data = await response.json();
       if (version !== requestVersion.current) return;
       history(data);
       connect(true);
@@ -361,18 +374,60 @@ function Studio() {
     }
   }
   useEffect(() => {
-    set({
-      memoryId: crypto.randomUUID(),
-      ...(JSON.parse(localStorage.relay || "null") || seed),
-    });
-    select("draft");
-    init(true);
+    let disposed = false;
+    apiFetch(draftApi)
+      .then(async (res) => {
+        if (!res.ok) throw Error();
+        const list = await res.json();
+        if (disposed) return;
+        setDrafts(list);
+        set(list[0] ?? { ...seed, memoryId: crypto.randomUUID() });
+        select("draft");
+        init(true);
+      })
+      .catch(() => {
+        if (!disposed) warn("Could not load your workspace. Refresh to retry.");
+      });
     refresh();
-    let t = setInterval(refresh, 1200);
-    return () => clearInterval(t);
+    const t = setInterval(refresh, 8000);
+    return () => {
+      disposed = true;
+      clearInterval(t);
+    };
   }, []);
   useEffect(() => {
-    if (ready) localStorage.relay = JSON.stringify(w);
+    if (!live) return;
+    const t = setInterval(refresh, 1800);
+    return () => clearInterval(t);
+  }, [live]);
+  useEffect(() => {
+    if (!ready) return;
+    const body = JSON.stringify(w);
+    setSync("Saving…");
+    let current = true;
+    const timer = setTimeout(() => {
+      queue.current = queue.current.then(async () => {
+        try {
+          const response = await apiFetch(draftApi + "/" + w.memoryId, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body,
+          });
+          if (!response.ok) throw Error();
+          setDrafts((prev) => [
+            w,
+            ...prev.filter((d) => d.memoryId !== w.memoryId),
+          ]);
+          if (current) setSync("Saved to Supabase");
+        } catch {
+          if (current) setSync("Unsaved · check connection");
+        }
+      });
+    }, 500);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [w, ready]);
   function remember() {
     past.current = [...past.current.slice(-50), w];
@@ -399,7 +454,7 @@ function Studio() {
       show("");
     }
   }
-  function add(role = "Agent") {
+  function add(role = "Agent", template?: any) {
     let id = crypto.randomUUID(),
       rect = area.current!.getBoundingClientRect();
     let p = f.screenToFlowPosition({
@@ -409,16 +464,34 @@ function Studio() {
     edit({
       nodes: [
         ...w.nodes,
-        make(
-          id,
-          p.x,
-          p.y,
-          "New " + role.toLowerCase(),
-          role,
-          role === "Tests"
-            ? ""
-            : "Complete the assigned task based on the incoming messages.",
-        ),
+        {
+          ...make(
+            id,
+            p.x,
+            p.y,
+            template?.name ?? "New " + role.toLowerCase(),
+            role,
+            role === "Tests"
+              ? ""
+              : "Complete the assigned task based on the incoming messages.",
+          ),
+          ...(template
+            ? {
+                data: {
+                  ...template,
+                  documents: [],
+                  shared: false,
+                  remember: false,
+                  web_search: false,
+                  clock: false,
+                  python: false,
+                  github_issues: false,
+                  gmail_search: false,
+                  slack_history: false,
+                },
+              }
+            : {}),
+        },
       ],
     });
     show(id);
@@ -426,7 +499,7 @@ function Studio() {
   async function run(action = "", spec = w) {
     warn("");
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         api + (action ? "/" + active.id + "/" + action : ""),
         {
           method: "POST",
@@ -477,6 +550,13 @@ function Studio() {
     show("");
     setTimeout(() => f.fitView({ padding: 0.09, maxZoom: 1.15 }), 100);
   }
+  if (!ready)
+    return (
+      <main className="auth">
+        <p>{error || "Opening your workspace…"}</p>
+        <Account user={user} />
+      </main>
+    );
   return (
     <main>
       {tool && (
@@ -542,7 +622,7 @@ function Studio() {
         <div className="grow" />
         <span className="saved">
           <CloudCheck />
-          Saved locally
+          {sync}
         </span>
         <em />
         <button
@@ -616,7 +696,7 @@ function Studio() {
               <Icon />
             </button>
           ))}
-          <span className="user">JD</span>
+          <Account user={user} />
         </nav>
         <article>
           <div className="canvas" ref={area}>
@@ -810,6 +890,7 @@ function Studio() {
           </h3>
           {["Documents", "Tool library"].includes(panel) ? (
             <Library
+              uid={user.id}
               key={panel + w.memoryId}
               mode={panel}
               w={w}
@@ -817,40 +898,56 @@ function Studio() {
               edit={edit}
             />
           ) : panel === "History" ? (
-            runs.length ? (
-              runs.map((a) => (
-                <div className="entry" key={a.id}>
-                  <strong>
-                    {a.workflow.name} · {a.status}
-                  </strong>
-                  <small>
-                    {new Date(a.start).toLocaleString()} · {a.tokens} tokens
-                  </small>
-                  <button
-                    disabled={live}
-                    onClick={() => {
-                      load(a.workflow);
-                      select(a.id);
-                      expand(true);
-                      switchTab("Activity");
-                    }}
-                  >
-                    Restore & inspect
-                  </button>
-                  <button
-                    disabled={live}
-                    onClick={() => {
-                      load(a.workflow);
-                      run("", a.workflow);
-                    }}
-                  >
-                    Replay
-                  </button>
-                </div>
-              ))
-            ) : (
-              "No runs yet."
-            )
+            <>
+              {drafts.length > 0 && (
+                <>
+                  <h4>My workflows</h4>
+                  {drafts.map((draft) => (
+                    <button
+                      className="entry"
+                      key={draft.memoryId}
+                      disabled={live}
+                      onClick={() => load(draft)}
+                    >
+                      {draft.name || "Untitled workflow"}
+                    </button>
+                  ))}
+                  <h4>Runs</h4>
+                </>
+              )}
+              {runs.length
+                ? runs.map((a) => (
+                    <div className="entry" key={a.id}>
+                      <strong>
+                        {a.workflow.name} · {a.status}
+                      </strong>
+                      <small>
+                        {new Date(a.start).toLocaleString()} · {a.tokens} tokens
+                      </small>
+                      <button
+                        disabled={live}
+                        onClick={() => {
+                          load(a.workflow);
+                          select(a.id);
+                          expand(true);
+                          switchTab("Activity");
+                        }}
+                      >
+                        Restore & inspect
+                      </button>
+                      <button
+                        disabled={live}
+                        onClick={() => {
+                          load(a.workflow);
+                          run("", a.workflow);
+                        }}
+                      >
+                        Replay
+                      </button>
+                    </div>
+                  ))
+                : "No runs yet."}
+            </>
           ) : panel === "Help" ? (
             <div>
               Click a node to edit it. Drag from its right port to another
@@ -900,15 +997,43 @@ function Studio() {
                   </small>
                 </>
               ) : panel === "Agents" ? (
-                Object.keys(roles)
-                  .filter((k) => k !== "Trigger")
-                  .map((k) => (
-                    <button className="entry" key={k} onClick={() => add(k)}>
-                      <Avatar role={k} />
-                      {k}
-                      <Plus />
-                    </button>
-                  ))
+                <>
+                  <h4>New agent</h4>
+                  {Object.keys(roles)
+                    .filter((k) => k !== "Trigger")
+                    .map((k) => (
+                      <button className="entry" key={k} onClick={() => add(k)}>
+                        <Avatar role={k} />
+                        {k}
+                        <Plus />
+                      </button>
+                    ))}
+                  <h4>My agents</h4>
+                  <small>
+                    Copy an agent from a saved workflow. Documents, memory and
+                    tool permissions stay with the original.
+                  </small>
+                  {drafts.map((draft) =>
+                    draft.nodes
+                      .filter(
+                        (n: any) => !["Trigger", "Tests"].includes(n.data.role),
+                      )
+                      .map((n: any) => (
+                        <button
+                          className="entry"
+                          key={draft.memoryId + n.id}
+                          onClick={() => add(n.data.role, n.data)}
+                        >
+                          <Avatar role={n.data.role} />
+                          <span>
+                            {n.data.name}
+                            <small>{draft.name}</small>
+                          </span>
+                          <Plus />
+                        </button>
+                      )),
+                  )}
+                </>
               ) : d ? (
                 <>
                   <label>

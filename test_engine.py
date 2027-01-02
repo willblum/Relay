@@ -1,19 +1,15 @@
 import asyncio
 import os
-import sqlite3
+from unittest.mock import patch
 import unittest
 import api
 
 
 class Engine(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.original = api.db
-        api.db = sqlite3.connect(":memory:")
-        api.db.execute("create table runs(id text primary key, data text)")
-
-    def tearDown(self):
-        api.db.close()
-        api.db = self.original
+        mock = patch.object(api, "save")
+        mock.start()
+        self.addCleanup(mock.stop)
 
     async def check(self, model):
         workflow = dict(

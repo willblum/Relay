@@ -1,4 +1,5 @@
-import asyncio, sqlite3, json, time, uuid
+import storage, identity
+import asyncio, json, time, uuid
 import knowledge, integrations, feedback
 import memory, engine, graphlib
 from fastapi import Request
@@ -14,7 +15,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
@@ -36,18 +37,42 @@ async def check_origin(request: Request, call_next):
         and request.headers.get("content-type", "").split(";")[0] != "application/json"
     ):
         return JSONResponse({"detail": "Invalid origin or content type"}, 403)
-    return await call_next(request)
+    if request.method == "OPTIONS":
+        return await call_next(request)
+    try:
+        uid, email = await identity.verify(request.headers.get("authorization"))
+    except HTTPException as exc:
+        return JSONResponse({"detail": exc.detail}, exc.status_code)
+    token = identity.owner.set(uid)
+    try:
+        await asyncio.to_thread(storage.claim_legacy, uid, email)
+        return await call_next(request)
+    finally:
+        identity.owner.reset(token)
 
 
-db = sqlite3.connect("workflow.db")
-db.execute("create table if not exists runs(id text primary key, data text)")
+@app.get("/drafts")
+def list_drafts():
+    return storage.drafts()
+
+
+@app.post("/drafts/{key}")
+def save_draft(key: uuid.UUID, draft: dict):
+    if draft.get("memoryId") != str(key) or not isinstance(draft.get("nodes"), list):
+        raise HTTPException(400, "Invalid draft")
+    storage.save_draft(key, draft)
+    return {"cloud": True}
+
+
 active = {}
 jobs = {}
 
 
+owners = {}
+
+
 def save(r):
-    with db:
-        db.execute("insert or replace into runs values (?,?)", (r["id"], json.dumps(r)))
+    storage.save_run(r)
 
 
 def log(r, n, msg, kind="info"):
@@ -65,10 +90,7 @@ def log(r, n, msg, kind="info"):
 
 @app.get("/runs")
 async def history():
-    rows = [
-        json.loads(x[0])
-        for x in db.execute("select data from runs order by rowid desc limit 50")
-    ]
+    rows = await asyncio.to_thread(storage.history)
     for r in rows:
         if r["id"] not in active and r["status"] in ("Running", "Paused", "Approval"):
             r["status"] = "Interrupted"
@@ -78,7 +100,7 @@ async def history():
 @app.post("/runs/{key}/{action}")
 async def control(key: str, action: str, decision: dict | None = None):
     r = active.get(key)
-    if not r:
+    if not r or owners.get(key) != identity.owner.get():
         raise HTTPException(409, "Run ended")
     if action == "approve" and r["waiting"]:
         request = r["pending"].get(r["waiting"][0])
@@ -282,14 +304,17 @@ async def execute(r):
             log(r, w["nodes"][0], str(exc) or type(exc).__name__, "error")
     finally:
         r.update(working=[], waiting=[], end=int(time.time() * 1000))
-        save(r)
-        active.pop(r["id"], None)
-        jobs.pop(r["id"], None)
+        try:
+            save(r)
+        finally:
+            owners.pop(r["id"], None)
+            active.pop(r["id"], None)
+            jobs.pop(r["id"], None)
 
 
 @app.post("/runs")
 async def start(w: dict):
-    if active:
+    if identity.owner.get() in owners.values():
         raise HTTPException(409, "Another run is active")
     if not w.get("nodes") or not w.get("task", "").strip():
         raise HTTPException(400, "Add a task and nodes")
@@ -344,7 +369,8 @@ async def start(w: dict):
         approved=[],
         tokens=0,
     )
-    active[r["id"]] = r
     save(r)
+    owners[r["id"]] = identity.owner.get()
+    active[r["id"]] = r
     jobs[r["id"]] = asyncio.create_task(execute(r))
     return r

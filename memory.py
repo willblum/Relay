@@ -24,22 +24,23 @@ def connect():
 
 
 def recall(workflow):
-    with connect() as db:
-        db.execute("CREATE SCHEMA IF NOT EXISTS relay_private")
-        db.execute("""CREATE TABLE IF NOT EXISTS relay_private.memory(
-            workflow uuid, agent text, notes text[], PRIMARY KEY(workflow,agent))""")
-        rows = db.execute(
-            "SELECT agent,notes FROM relay_private.memory WHERE workflow=%s",
+    from storage import query
+
+    return dict(
+        query(
+            "SELECT agent,notes FROM relay_accounts.memory WHERE workflow=%s",
             (workflow,),
         )
-        return dict(rows.fetchall())
+    )
 
 
 def store(workflow, entries):
-    with connect() as db:
+    from storage import account
+
+    with account() as db:
         for agent, notes in entries.items():
             db.execute(
-                """INSERT INTO relay_private.memory VALUES (%s,%s,%s)
-                ON CONFLICT (workflow,agent) DO UPDATE SET notes=excluded.notes""",
+                """INSERT INTO relay_accounts.memory(workflow,agent,notes) VALUES (%s,%s,%s)
+              ON CONFLICT(owner_id,workflow,agent) DO UPDATE SET notes=excluded.notes""",
                 (workflow, agent, notes[-3:]),
             )

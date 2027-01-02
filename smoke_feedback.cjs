@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
     });
     page.on("pageerror", (e) => console.log(e.message));
     await page.goto("http://127.0.0.1:3000");
+    await require("./smoke_login.cjs")(page);
     await page.locator(".card").first().waitFor();
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();

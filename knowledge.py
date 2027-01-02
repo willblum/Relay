@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from docx import Document
 from pypdf import PdfReader
-import memory
+import storage
 
 router = APIRouter(prefix="/knowledge")
 LIMIT = 5 * 1024 * 1024
@@ -97,25 +97,13 @@ def embed(texts):
     return vectors
 
 
-def setup(db):
-    db.execute("CREATE SCHEMA IF NOT EXISTS relay_private")
-    db.execute(
-        """CREATE TABLE IF NOT EXISTS relay_private.documents(
-      id uuid PRIMARY KEY,workflow uuid NOT NULL,name text NOT NULL,created timestamptz DEFAULT now())"""
-    )
-    db.execute("""CREATE TABLE IF NOT EXISTS relay_private.passages(
-      doc uuid REFERENCES relay_private.documents ON DELETE CASCADE,
-      num int,page int,body text,embedding real[],PRIMARY KEY(doc,num))""")
-
-
 @router.get("/{workflow}")
 def listing(workflow: uuid.UUID):
-    with memory.connect() as db:
-        setup(db)
+    with storage.account() as db:
         rows = db.execute(
-            """SELECT d.id,d.name,count(*) FROM relay_private.documents d
-            JOIN relay_private.passages p ON p.doc=d.id WHERE workflow=%s
-            GROUP BY d.id ORDER BY d.created DESC""",
+            """SELECT d.id,d.name,count(*) FROM relay_accounts.documents d
+            JOIN relay_accounts.passages p ON p.doc=d.id WHERE workflow=%s
+            GROUP BY d.owner_id,d.id ORDER BY d.created DESC""",
             (workflow,),
         )
         return [dict(id=str(i), name=n, count=c) for i, n, c in rows]
@@ -129,15 +117,14 @@ def upload(workflow: uuid.UUID, file: Upload):
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     key = uuid.uuid4()
-    with memory.connect() as db:
-        setup(db)
+    with storage.account() as db:
         db.execute(
-            "INSERT INTO relay_private.documents(id,workflow,name) VALUES (%s,%s,%s)",
+            "INSERT INTO relay_accounts.documents(id,workflow,name) VALUES (%s,%s,%s)",
             (key, workflow, file.name),
         )
         with db.cursor() as cur:
             cur.executemany(
-                "INSERT INTO relay_private.passages VALUES (%s,%s,%s,%s,%s)",
+                "INSERT INTO relay_accounts.passages(doc,num,page,body,embedding) VALUES (%s,%s,%s,%s,%s)",
                 [
                     (key, i, page, text, vectors[i - 1])
                     for i, (page, text) in enumerate(chunks, 1)
@@ -148,9 +135,9 @@ def upload(workflow: uuid.UUID, file: Upload):
 
 @router.post("/{workflow}/{doc}/remove")
 def remove(workflow: uuid.UUID, doc: uuid.UUID):
-    with memory.connect() as db:
+    with storage.account() as db:
         db.execute(
-            "DELETE FROM relay_private.documents WHERE workflow=%s AND id=%s",
+            "DELETE FROM relay_accounts.documents WHERE workflow=%s AND id=%s",
             (workflow, doc),
         )
     return {"ok": True}
@@ -162,10 +149,10 @@ def retrieve(workflow, ids, query):
     words = set(re.findall(r"\w{3,}", query.lower()))
     hits = []
     seen = set()
-    with memory.connect() as db:
+    with storage.account() as db:
         rows = db.execute(
             """SELECT d.id,d.name,p.num,p.page,p.body,p.embedding
-          FROM relay_private.documents d JOIN relay_private.passages p ON d.id=p.doc
+          FROM relay_accounts.documents d JOIN relay_accounts.passages p ON d.id=p.doc
           WHERE workflow=%s AND d.id=ANY(%s)""",
             (workflow, list(selected)),
         )

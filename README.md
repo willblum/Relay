@@ -1,6 +1,6 @@
 # Relay
 
-A local, single-user agent workflow editor. Node 22 and Python 3.13 were used for development.
+A locally hosted workflow editor with Supabase email accounts and private workspaces. Node 22 and Python 3.13 were used for development.
 
 ## Start on Windows
 
@@ -12,10 +12,16 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+## Supabase configuration
+
+Enable email and password signup with email confirmation. Add http://127.0.0.1:3000 to the allowed Auth redirect URLs in Supabase. Place NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.local. Place RELAY_DATABASE_URL in .env using the same project's PostgreSQL session pooler connection with TLS. Keep the database password server-side. Do not commit environment files.
+
+Before starting the servers, run `.\.venv\Scripts\python.exe migrate.py` once with the database owner connection. The migration creates relay_accounts with account-scoped primary keys, foreign keys and row-level security. It archives any old relay_private schema under relay_legacy. Only for upgrades, set RELAY_LEGACY_OWNER_EMAIL in the backend .env to the intended verified email before their first login. The first authenticated request from that verified address copies the archived data once. Other users get separate workspaces. Browser-only data from older versions is never automatically assigned to new accounts.
+
 Start the API and web server in separate terminals.
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn api:app --host 127.0.0.1 --port 8012
+.\.venv\Scripts\python.exe -m uvicorn api:app --host 127.0.0.1 --port 8014
 ```
 
 ```powershell
@@ -45,12 +51,12 @@ The scheduler records attempts and suite reports in the run history. It puts jus
 
 ## Documents and retrieval
 
-Run the PostgreSQL setup below and install the local embedding model with `ollama pull all-minilm`. In **Documents** (book icon), upload a trusted file and select the agents allowed to use it. Ask a specific question in Workflow task. Use an Ollama model, since Simulation does not retrieve documents. The Activity tab lists retrieved sources independently of any model-generated citations.
+Install the local embedding model with `ollama pull all-minilm`. In **Documents** (book icon), upload a trusted file and select the agents allowed to use it. Ask a specific question in Workflow task. Use an Ollama model, since Simulation does not retrieve documents. The Activity tab lists retrieved sources independently of any model-generated citations.
 
 - Supports UTF-8 TXT, Markdown and CSV, DOCX paragraphs and tables, and text-based PDF. Limit 5 MiB, 150 PDF pages and 300 passages per document. No OCR. Split large files first.
 - Relay stores extracted text and embeddings in PostgreSQL under the workflow ID. Original file bytes are not retained. A local Ollama embedding plus keyword overlap ranks assigned passages. Up to four matches enter the prompt with filename, passage number and PDF page where available. Ranking scans the selected passages, so this is intended for small libraries.
 - Removing a document deletes its passages and embeddings. It does not erase previous outputs, logs or agent memory. Old snapshots referencing missing files require reassignment. Keep a workflow snapshot before replacing the local draft.
-- Assignments control direct retrieval only. Agent outputs can pass excerpts to connected agents and tools. Verify quoted facts, review outbound requests and only use trusted files on this single-user server.
+- Assignments control direct retrieval only. Agent outputs can pass excerpts to connected agents and tools. Verify quoted facts, review outbound requests and only use trusted files on this local server.
 
 ## Tool library
 
@@ -62,7 +68,7 @@ Open **Tool library** (blocks icon) and toggle agents on individual cards. Exter
 | RELAY_SLACK_TOKEN | Slack bot token with channels:history or groups:history. Invite the bot to the channel and provide its channel ID for the latest ten messages. |
 | RELAY_GITHUB_TOKEN | Optional fine-grained token with Issues read access. List open issues for owner/repository. Public repositories work without a token. |
 
-For example, enable GitHub for the researcher and ask it to call github_issues for willblum/Relay. Review the repository name before approving. Provider results are passed to the model and may appear in outputs. Credentials are shared by this local API instance and separate from accounts connected to the chat.
+For example, enable GitHub for the researcher and ask it to call github_issues for willblum/Relay. Review the repository name before approving. Provider results are passed to the model and may appear in outputs. Private tokens are available only to the account specified by RELAY_INTEGRATION_OWNER_ID (a Supabase user UUID) and separate from accounts connected to the chat.
 
 ## Tools, routing and retries
 
@@ -75,29 +81,16 @@ Use a tool-capable Ollama model such as llama3.2:3b. Click an agent and enable o
 - **Conditions** — Click a line to choose always, contains, does not contain or equals. Matching ignores case. For example, route a classifier returning HIGH or LOW to two different reviewers using equals. A join waits for all parents and runs when any route matches. Unmatched branches are skipped. The shared context option still shares earlier shared outputs independently of routes.
 - **Retries** — Set 0–3 retries per model or search request for network errors and temporary HTTP failures. Delays are 1, 2 and 4 seconds. Search retries reuse the approved query. Python scripts are never automatically retried.
 
-## PostgreSQL memory
+## Accounts and data
 
-For local persistence use Docker Desktop. In PowerShell run the following from the project folder. Keep the same password for the lifetime of the Docker volume.
+Sign up, confirm the email and sign in. Use the initials button to sign out. History lists your workflows and the latest 50 runs. Agent definitions live in each saved workflow. Agents → My agents can copy a definition without carrying over private document or tool access. The latest saved workflow opens on login. Wait for Saved to Supabase before switching accounts.
 
-```powershell
-if (!(Test-Path .env)) { python -c "import secrets;open('.env','x').write('RELAY_DB_PASSWORD='+secrets.token_hex(32)+'\n')" }
-docker compose up -d
-```
+FastAPI validates bearer tokens with Supabase Auth and sets a transaction-local role and verified user identifier for PostgreSQL row-level security. PostgreSQL stores drafts, run history, memory and document passages in relay_accounts. The optional private memory setting keeps the latest three outputs per workflow and agent. Document embeddings are generated locally. Set RELAY_INTEGRATION_OWNER_ID only if a trusted user should access the server's configured private integration tokens.
 
-Restart the API after changing .env. PostgreSQL listens on 127.0.0.1 port 55438 and stores data in a named volume. To use hosted PostgreSQL instead, set RELAY_DATABASE_URL in .env to a private server connection string with TLS. The database role needs permission to create the relay_private schema. Never commit credentials.
-
-Enable **Remember last 3 outputs** on an agent. After successful runs, Relay saves the first 1,500 characters of each of its three most recent outputs. Replay uses current memory for the same workflow and node IDs. New workflows have separate IDs. Disabling memory stops reads and writes but retains existing records. Memory is plaintext. An agent can repeat remembered data in downstream messages. If PostgreSQL is unavailable, runs requesting memory fail instead of silently losing it. Other runs need no database server.
-
-## Scope
-
-FastAPI runs one workflow at a time, in dependency layers. Pause gates the next step and publication of results. In-flight model calls may finish. Shared memory adds previous layers' shared outputs to direct inputs. Unshared responses still travel over explicit connections. Context keeps the last 8,000 characters of incoming messages. Tool use depends on model support and agent permissions. Verify generated claims independently.
-
-The browser polls every 1.2 seconds and displays up to 50 saved runs. SQLite stores prompts and outputs in plaintext in workflow.db. Browser storage holds one draft. Keep both servers on loopback. There is no authentication, durable worker queue or automatic recovery. Local token counts come from Ollama. The displayed cost is API fees only.
+Keep the app on loopback for trusted users. Docker, Ollama and API resources run on this machine. The scheduler allows one active run per account in a single API process. Sign-out does not cancel active workflows. There is no durable worker queue, rate limiting or public production deployment.
 
 ## Checks
 
-Run npx.cmd tsc --noEmit and the virtual environment’s python -m unittest test_engine test_features test_knowledge test_feedback. Set $env:TEST_OLLAMA=1 for the real model test. Set TEST_LOCAL=1 to check PostgreSQL and Docker and TEST_SEARCH=1 for an actual public PostgreSQL documentation search. With both servers running and Chrome installed, node smoke.cjs run tests the editor and simulated approval workflow and saves a run to history.
+Run `npx.cmd tsc --noEmit` and `.\.venv\Scripts\python.exe -m unittest discover`. Optional service tests use TEST_OLLAMA, TEST_SEARCH, TEST_LOCAL and RELAY_TEST_USER_ID (a dedicated test user's UUID). Browser tests smoke.cjs, smoke_feedback.cjs and smoke_knowledge.cjs use RELAY_TEST_EMAIL and RELAY_TEST_PASSWORD from the process environment and save example workflows. Use only a dedicated test account.
 
-With the local services and embedding model running, node smoke_knowledge.cjs checks upload, permission assignment, retrieval, citation and deletion with a synthetic handbook. It leaves a sample run in history.
-
-Run node smoke_feedback.cjs with both services and Docker running for a browser test of the feedback example. It verifies the sample scripts before approving them and leaves a test run in history.
+The opt-in test_accounts.py two-user test expects disposable local Supabase GoTrue on port 55477 with email auto-confirmation, and a matching ephemeral PostgreSQL on 55476 with the account migration applied. Set RELAY_TEST_ACCOUNTS=1 only in that environment. The test creates local users and documents. Never enable automatic confirmation for the hosted legacy import.

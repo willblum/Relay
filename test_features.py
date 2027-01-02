@@ -88,6 +88,17 @@ class Features(unittest.IsolatedAsyncioTestCase):
 
     @unittest.skipUnless(os.getenv("TEST_LOCAL"), "requires PostgreSQL and Docker")
     async def test_services(self):
+        output = await agent_tools.sandbox("print(42)")
+        self.assertEqual(output.strip(), "42")
+
+    @unittest.skipUnless(
+        os.getenv("RELAY_TEST_USER_ID"), "requires dedicated test account UUID"
+    )
+    async def test_private_memory(self):
+        import identity, storage
+
+        token = identity.owner.set(uuid.UUID(os.environ["RELAY_TEST_USER_ID"]))
+        self.addCleanup(identity.owner.reset, token)
         key = uuid.uuid4()
         memory.recall(key)
         try:
@@ -95,8 +106,13 @@ class Features(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(memory.recall(key), {"a": ["two", "three", "four"]})
             self.assertEqual(memory.recall(uuid.uuid4()), {})
         finally:
-            with memory.connect() as db:
-                db.execute("delete from relay_private.memory where workflow=%s", (key,))
+            with storage.account() as db:
+                db.execute(
+                    "delete from relay_accounts.memory where workflow=%s", (key,)
+                )
+
+    @unittest.skipUnless(os.getenv("TEST_LOCAL"), "requires Docker")
+    async def test_limits(self):
         output = await agent_tools.sandbox(
             "import os,socket;print(os.getuid(),socket.if_nameindex())"
         )

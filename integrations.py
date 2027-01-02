@@ -1,4 +1,5 @@
 import os
+import identity
 import re
 import ssl
 import json
@@ -27,8 +28,15 @@ CONFIG = {
 }
 
 
+def credential(env):
+    user = identity.owner.get()
+    if user is not None and str(user) != os.getenv("RELAY_INTEGRATION_OWNER_ID"):
+        return None
+    return os.getenv(env)
+
+
 def status():
-    return {key: bool(os.getenv(env)) for key, (env, *_) in CONFIG.items()}
+    return {key: bool(credential(env)) for key, (env, *_) in CONFIG.items()}
 
 
 def validate(name, value):
@@ -45,7 +53,7 @@ async def read(name, args):
     env, arg, _, _ = CONFIG[name]
     value = args[arg]
     validate(name, value)
-    token = os.getenv(env)
+    token = credential(env)
     if not token and name != "github_issues":
         raise ValueError(f"Set {env} in .env and restart Relay")
     headers = {"Authorization": "Bearer " + token} if token else {}

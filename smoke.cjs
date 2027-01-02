@@ -5,6 +5,7 @@ const { chromium } = require("playwright");
     const p = await b.newPage({ viewport: { width: 1366, height: 820 } });
     p.on("pageerror", (e) => console.log(e.message.slice(0, 160)));
     await p.goto("http://127.0.0.1:3000");
+    await require("./smoke_login.cjs")(p);
     await p.waitForTimeout(2200);
     console.log((await p.innerText("body")).slice(0, 400));
     await p.screenshot({ path: "check.png" });

@@ -13,7 +13,8 @@ import {
   Plus,
 } from "lucide-react";
 
-const base = "http://127.0.0.1:8012";
+import { signedFetch } from "./auth";
+const base = "http://127.0.0.1:8014";
 export const toolNames: Record<string, string> = {
   gmail_search: "Gmail",
   slack_history: "Slack",
@@ -52,8 +53,8 @@ const cards = [
   ["clock", Clock, "#9a6819", "Read local date and time"],
 ] as const;
 type Doc = { name: string; id: string; count: number };
-async function request(path: string, body?: object) {
-  const res = await fetch(
+async function send(uid: string, path: string, body?: object) {
+  const res = await signedFetch(uid)(
     base + path,
     body
       ? {
@@ -73,7 +74,8 @@ async function request(path: string, body?: object) {
   }
   return res.json();
 }
-export function Library({ mode, w, live, edit }: any) {
+export function Library({ mode, w, live, edit, uid }: any) {
+  const request = (path: string, body?: object) => send(uid, path, body);
   const docs = mode === "Documents",
     path = "/knowledge/" + w.memoryId;
   const [files, setFiles] = useState<Doc[]>([]),
